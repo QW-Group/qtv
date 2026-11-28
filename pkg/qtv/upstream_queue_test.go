@@ -240,9 +240,9 @@ func TestUpstreamQueueMVDSpansAndBudget(t *testing.T) {
 	}
 	us, _ = bufferingTestStream(t, 0, false)
 	us.rb = mustByteQueue(10, 3)
-	us.rb.WriteFull([]byte{0, 3, 0, 0, 0, 0, 0, 0, 0, 0})
+	us.rb.WriteFull([]byte{0, 3, 0, 0, 0, 0, 3, 0, 0, 0})
 	if us.parseMVD() == nil {
-		t.Fatal("full hidden lookahead deadlock")
+		t.Fatal("hidden record larger than queue not rejected")
 	}
 }
 func TestUpstreamQueueFilePrefetch(t *testing.T) {
