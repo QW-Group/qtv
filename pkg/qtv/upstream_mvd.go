@@ -128,7 +128,7 @@ func (h mvdRecordHeader) quakePayload(record []byte, hidden bool) []byte {
 
 // inspectMVDRecord validates framing without advancing or normalizing time.
 func inspectMVDRecord(c *byteCursor, elapsed bool) (mvdRecordHeader, mvdRecordStatus) {
-	var scratch [13]byte
+	var scratch [17]byte
 	if c.left < 2 {
 		return mvdRecordHeader{}, mvdRecordIncomplete
 	}
@@ -156,18 +156,6 @@ func inspectMVDRecord(c *byteCursor, elapsed bool) (mvdRecordHeader, mvdRecordSt
 	switch h.kind {
 	case mvdMsgMulti:
 		h.playersMask = binary.LittleEndian.Uint32(b[2:6])
-		if elapsed && h.playersMask == 0 {
-			// Hidden elapsed-time detection retains its 13-byte lookahead.
-			if c.left < 13 {
-				return mvdRecordHeader{}, mvdRecordIncomplete
-			}
-			if size == 3 {
-				payload := c.peek(13, scratch[:])[10:]
-				if binary.LittleEndian.Uint16(payload[:2]) == mvdhidden_paused_duration {
-					h.playbackMS = payload[2]
-				}
-			}
-		}
 	case mvdMsgSingle, mvdMsgStats:
 		h.playersMask = uint32(1) << (b[1] >> 3)
 	default:
@@ -179,6 +167,22 @@ func inspectMVDRecord(c *byteCursor, elapsed bool) (mvdRecordHeader, mvdRecordSt
 	h.size = int(size) + h.payloadOffset
 	if c.left < h.size {
 		return h, mvdRecordIncomplete
+	}
+	if elapsed && h.kind == mvdMsgMulti && h.playersMask == 0 {
+		switch size {
+		case 3:
+			payload := c.peek(h.size, scratch[:])[h.payloadOffset:]
+			if binary.LittleEndian.Uint16(payload[:2]) == mvdhidden_paused_duration {
+				h.playbackMS = payload[2]
+			}
+		case 7:
+			// The framed block adds a four-byte length before the type.
+			payload := c.peek(h.size, scratch[:])[h.payloadOffset:]
+			if binary.LittleEndian.Uint32(payload[:4]) == 1 &&
+				binary.LittleEndian.Uint16(payload[4:6]) == mvdhidden_paused_duration {
+				h.playbackMS = payload[6]
+			}
+		}
 	}
 	return h, mvdRecordComplete
 }
@@ -286,7 +290,7 @@ func (us *uStream) parseMVD() (err error) {
 
 	for isLowLatency || us.curTime >= us.parseTime {
 		hidden := us.qp.extFlagsMVD1&mvdPext1HiddenMessages != 0
-		header, state := inspectMVDRecord(&cur, us.isTCP() && hidden)
+		header, state := inspectMVDRecord(&cur, hidden)
 		if state == mvdRecordInvalid {
 			return errors.New("corrupted MVD stream")
 		}

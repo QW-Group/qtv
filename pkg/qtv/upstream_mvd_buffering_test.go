@@ -84,7 +84,7 @@ func TestMVDProgressPreservesPlaybackClock(t *testing.T) {
 func TestMVDForwardingUsesHiddenElapsedTime(t *testing.T) {
 	us, viewer := bufferingTestStream(t, 0, false)
 	us.rb = mustByteQueue(4096, 4)
-	// The legacy elapsed-time check looks past this short hidden record.
+	// An empty hidden record contributes no time.
 	empty := []byte{0, 3, 0, 0, 0, 0, 0, 0, 0, 0}
 	hidden := []byte{7, 3, 0, 0, 0, 0, 3, 0, 0, 0, 10, 0, 42}
 	next := bufferingTestRecord(byte(mvdMsgAll), []byte{byte(svc_cdtrack), 9})
@@ -101,6 +101,91 @@ func TestMVDForwardingUsesHiddenElapsedTime(t *testing.T) {
 	}
 	if us.parseTime != 1042 || us.qp.cdTrack != 9 || us.rb.Length() != 0 {
 		t.Fatalf("clock=%d track=%d pending=%d", us.parseTime, us.qp.cdTrack, us.rb.Length())
+	}
+}
+
+func TestMVDForwardingSplitPauseRecord(t *testing.T) {
+	before := bufferingTestRecord(byte(mvdMsgAll), []byte{byte(svc_cdtrack), 7})
+	after := bufferingTestRecord(byte(mvdMsgAll), []byte{byte(svc_cdtrack), 9})
+	formats := []struct {
+		name string
+		wire []byte
+	}{
+		{"legacy", []byte{0, 3, 0, 0, 0, 0, 3, 0, 0, 0, 10, 0, 42}},
+		{"framed", []byte{0, 3, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 10, 0, 42}},
+	}
+	for _, format := range formats {
+		for cut := 1; cut < len(format.wire); cut++ {
+			t.Run(fmt.Sprintf("%s/cut%d", format.name, cut), func(t *testing.T) {
+				us, viewer := bufferingTestStream(t, 0, false)
+				first := append(append([]byte{}, before...), format.wire[:cut]...)
+				if _, err := us.rb.WriteFull(first); err != nil {
+					t.Fatal(err)
+				}
+				if err := us.parseMVD(); err != nil {
+					t.Fatal(err)
+				}
+				if us.parseTime != 1000 || !bytes.Equal(queueBytes(us.rb), format.wire[:cut]) || !bytes.Equal(queueBytes(viewer.wb), before) {
+					t.Fatalf("partial pause consumed: clock=%d pending=%x forwarded=%x", us.parseTime, queueBytes(us.rb), queueBytes(viewer.wb))
+				}
+
+				second := append(append([]byte{}, format.wire[cut:]...), after...)
+				if _, err := us.rb.WriteFull(second); err != nil {
+					t.Fatal(err)
+				}
+				if err := us.parseMVD(); err != nil {
+					t.Fatal(err)
+				}
+				want := append(append(append([]byte{}, before...), format.wire...), after...)
+				want[len(before)] = 42
+				if us.parseTime != 1042 || us.qp.cdTrack != 9 || us.rb.Length() != 0 || !bytes.Equal(queueBytes(viewer.wb), want) {
+					t.Fatalf("completed pause: clock=%d track=%d pending=%d forwarded=%x", us.parseTime, us.qp.cdTrack, us.rb.Length(), queueBytes(viewer.wb))
+				}
+			})
+		}
+	}
+}
+
+func TestMVDRecordingUsesPauseDuration(t *testing.T) {
+	legacy := []byte{0, 3, 0, 0, 0, 0, 3, 0, 0, 0, 10, 0, 37}
+	framed := []byte{0, 3, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 10, 0, 42}
+	next := bufferingTestRecord(byte(mvdMsgAll), []byte{byte(svc_cdtrack), 9})
+	empty := []byte{0, 3, 0, 0, 0, 0, 0, 0, 0, 0}
+	for _, tc := range []struct {
+		name string
+		io   uStreamIO
+	}{
+		{"local", &uStreamFile{}},
+		{"remote", &uStreamTCP{server: "file:match.mvd@host:28000"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			us, viewer := bufferingTestStream(t, 0, false)
+			us.io = tc.io
+			if remote, ok := tc.io.(*uStreamTCP); ok {
+				us.server = remote.server
+				us.state = usParsingHeader
+				us.hp.headers = map[string]string{"BEGIN": "file:match.mvd"}
+				us.wb = mustByteQueue(4096, 4096)
+				if err := us.parseOneHeader(""); err != nil {
+					t.Fatal(err)
+				}
+				us.qp.extFlagsMVD1 = mvdPext1HiddenMessages
+			}
+			us.curTime, us.parseTime = 1100, 1000
+			wire := append(append(append(bytes.Clone(legacy), framed...), next...), empty...)
+			if _, err := us.rb.WriteFull(wire); err != nil {
+				t.Fatal(err)
+			}
+			if err := us.parseMVD(); err != nil {
+				t.Fatal(err)
+			}
+			wire[0], wire[len(legacy)] = 37, 42
+			if got := queueBytes(viewer.wb); us.parseTime != 1079 || us.qp.cdTrack != 9 ||
+				us.rb.Length() != 0 || !bytes.Equal(got, wire) {
+				t.Fatalf("clock=%d track=%d pending=%d forwarded=%x want=%x",
+					us.parseTime, us.qp.cdTrack, us.rb.Length(), got, wire)
+			}
+		})
 	}
 }
 

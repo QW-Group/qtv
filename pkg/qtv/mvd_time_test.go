@@ -70,6 +70,15 @@ func TestMVDTimeAppendConsumeAndFlags(t *testing.T) {
 	if c.pending(byteViewOf(nil), true) != 0 {
 		t.Fatal("reset")
 	}
+
+	framed := []byte{7, 3, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 10, 0, 42}
+	if c.pending(byteViewOf(framed[:16]), true) != 0 || c.pending(byteViewOf(framed), true) != 42 {
+		t.Fatal("framed pause interpretation")
+	}
+	c.consume(len(framed), 42, true)
+	if !c.valid || c.bytes != 0 || c.milliseconds != 0 {
+		t.Fatal("framed pause time was not debited", c)
+	}
 }
 
 // Valid record totals can exceed int32 without requiring a large test allocation.
@@ -96,6 +105,11 @@ func TestMVDTimeFraming(t *testing.T) {
 		{[]byte{8, 4, 0, 0, 0, 0}, false, 6, 8},
 		{[]byte{8, 5, 0, 0, 0, 0}, false, 6, 8},
 		{[]byte{0, 3, 0, 0, 0, 0, 3, 0, 0, 0, 10, 0, 42}, true, 13, 42},
+		{[]byte{0, 3, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 10, 0, 42}, true, 17, 42},
+		// Unnegotiated, unrelated and malformed hidden blocks keep the container time.
+		{[]byte{7, 3, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 10, 0, 42}, false, 17, 7},
+		{[]byte{7, 3, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 9, 0, 42}, true, 17, 7},
+		{[]byte{7, 3, 0, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 10, 0, 42}, true, 17, 7},
 	}
 	for _, tc := range cases {
 		for cut := 0; cut <= len(tc.wire); cut++ {
