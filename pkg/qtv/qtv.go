@@ -533,6 +533,17 @@ func (qtv *QTV) ListenAndServe() (err error) {
 
 	defer listener.Close()
 
+	var reverseListener net.Listener
+	if path := qtv.qvs.Get(reverseUnixSocketVar).Str; path != "" {
+		if !filepath.IsAbs(path) {
+			return fmt.Errorf("%s requires an absolute path", reverseUnixSocketVar)
+		}
+		reverseListener, err = listenReverseUnix(path)
+		if err != nil {
+			return fmt.Errorf("listen on %s: %w", reverseUnixSocketVar, err)
+		}
+	}
+
 	// Since we listen QTV and HTTP protocol on the same port we have to do multiplexing.
 	// In golang it somewhat tricky, we have to resort to third party module CMux.
 	mux, downstreamListener, httpListener := newTCPMux(qtv.ctx, listener, qtv.httpSv.isEnabled(), qtvMaxClients)
@@ -542,7 +553,7 @@ func (qtv *QTV) ListenAndServe() (err error) {
 	g.Go(func() error { return qtv.udpSv.serve() })
 	g.Go(func() error { return qtv.demoListUpdater() })
 	g.Go(func() error { return qtv.uss.serve() })
-	g.Go(func() error { return qtv.dss.serve(downstreamListener) })
+	g.Go(func() error { return qtv.dss.serve(downstreamListener, reverseListener) })
 	if httpListener != nil {
 		g.Go(func() error { return qtv.httpSv.serve(httpListener) })
 	}

@@ -32,10 +32,10 @@ const (
 
 func serveReverseTestQTV(t *testing.T) (*QTV, func() (net.Conn, *bufio.Reader)) {
 	t.Helper()
-	return startReverseTestQTV(t, nil)
+	return startReverseTestQTV(t, nil, nil)
 }
 
-func startReverseTestQTV(t *testing.T, wrap func(net.Listener) net.Listener) (*QTV, func() (net.Conn, *bufio.Reader)) {
+func startReverseTestQTV(t *testing.T, wrap func(net.Listener) net.Listener, reverseListener net.Listener) (*QTV, func() (net.Conn, *bufio.Reader)) {
 	t.Helper()
 	q := &QTV{}
 	q.cmd = newQCmd(q)
@@ -48,7 +48,7 @@ func startReverseTestQTV(t *testing.T, wrap func(net.Listener) net.Listener) (*Q
 	q.tick = sync.NewCond(&sync.Mutex{})
 	q.uss = newUStreamStorage(q)
 	q.dss = newDStreamStorage(q)
-	q.qvs.Set("qtv_reverse_secret", testReverseSecret)
+	q.qvs.Set(reverseSecretVar, testReverseSecret)
 	q.qvs.Set("parse_delay", "0")
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -61,7 +61,7 @@ func startReverseTestQTV(t *testing.T, wrap func(net.Listener) net.Listener) (*Q
 	done := make(chan struct{}, 4)
 	stopTicks := make(chan struct{})
 	go func() { _ = mux.Serve(); done <- struct{}{} }()
-	go func() { _ = q.dss.serve(qtvListener); done <- struct{}{} }()
+	go func() { _ = q.dss.serve(qtvListener, reverseListener); done <- struct{}{} }()
 	go func() { _ = q.uss.serve(); done <- struct{}{} }()
 	go func() {
 		ticks := time.NewTicker(time.Millisecond)
@@ -196,7 +196,7 @@ func TestReverseConnectHandsOffToLiveUpstream(t *testing.T) {
 			t.Fatalf("missing %q in %q", s, header)
 		}
 	}
-	reverseTestWaitPending(t, q.dss, 0)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, 0)
 	viewer, viewerReader := dial()
 	reverseTestWrite(t, viewer, "QTV\nVERSION: 1\nSOURCELIST\n\n")
 	if got := reverseTestReadHeader(t, viewerReader); !strings.Contains(got, "ASOURCE: 1:") {
@@ -252,7 +252,7 @@ func TestReverseConnectRejectsInvalidHandshake(t *testing.T) {
 			c, r := dial()
 			reverseTestWrite(t, c, tc.hello)
 			reverseTestRejected(t, r)
-			reverseTestWaitPending(t, q.dss, 0)
+			reverseTestWaitPending(t, q.dss, qtvTransportTCP, 0)
 			reverseTestWaitCount(t, q.uss.count, 0)
 		})
 	}
@@ -339,8 +339,8 @@ func TestReverseConnectRejectsBadAndReplayedProof(t *testing.T) {
 
 func TestReverseConnectRejectsInvalidConfiguration(t *testing.T) {
 	for _, tc := range []struct{ name, variable, value string }{
-		{"disabled", "qtv_reverse_secret", ""},
-		{"invalid secret", "qtv_reverse_secret", "invalid"},
+		{"disabled", reverseSecretVar, ""},
+		{"invalid secret", reverseSecretVar, "invalid"},
 		{"no public address", "address", ""},
 		{"oversized public address", "address", strings.Repeat("x", 64) + ":28000"},
 		{"invalid port", "address", "proxy.example.net:65536"},
@@ -412,7 +412,7 @@ func TestReverseConnectDoesNotLogCredentials(t *testing.T) {
 		reverseTestChallenge(t, c, r)
 		reverseTestWrite(t, c, reverseTestProof(proof))
 		reverseTestRejected(t, r)
-		reverseTestWaitPending(t, q.dss, 0)
+		reverseTestWaitPending(t, q.dss, qtvTransportTCP, 0)
 		if q.qvs.ExpandString("${qtv_reverse_secret}") == testReverseSecret {
 			t.Fatal("secret can be echoed through console expansion")
 		}
@@ -431,12 +431,12 @@ func reverseTestStuffText(s string) []byte {
 	return append(append(append(record, 9), s...), 0)
 }
 
-func reverseTestWaitPending(t *testing.T, dss *dStreamStorage, want int) {
+func reverseTestWaitPending(t *testing.T, dss *dStreamStorage, transport qtvTransport, want int) {
 	t.Helper()
 	reverseTestWaitCount(t, func() int {
 		dss.mu.Lock()
 		defer dss.mu.Unlock()
-		return dss.pending
+		return dss.pending[transport]
 	}, want)
 }
 
@@ -449,7 +449,7 @@ func TestReverseConnectBoundsPendingHandshakes(t *testing.T) {
 		reverseTestWrite(t, c, "QTV\nVERSION: 1\n")
 		connections[i] = c
 	}
-	reverseTestWaitPending(t, q.dss, maxPendingQTVHandshakes)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, maxPendingQTVHandshakes)
 	if got := q.dss.count(); got != 0 {
 		t.Fatalf("pending handshakes counted as %d viewers", got)
 	}
@@ -459,7 +459,7 @@ func TestReverseConnectBoundsPendingHandshakes(t *testing.T) {
 	reverseTestRejected(t, extraReader)
 
 	connections[0].Close()
-	reverseTestWaitPending(t, q.dss, maxPendingQTVHandshakes-1)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, maxPendingQTVHandshakes-1)
 
 	q.qvs.Set("qtv_password", "viewer only")
 	viewer, viewerReader := dial()
@@ -473,7 +473,7 @@ func TestReverseConnectBoundsPendingHandshakes(t *testing.T) {
 
 	replacement, replacementReader := dial()
 	reverseTestChallenge(t, replacement, replacementReader)
-	reverseTestWaitPending(t, q.dss, maxPendingQTVHandshakes)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, maxPendingQTVHandshakes)
 }
 
 func TestReverseConnectBoundsHandshakeTime(t *testing.T) {
@@ -481,7 +481,7 @@ func TestReverseConnectBoundsHandshakeTime(t *testing.T) {
 	c, r := dial()
 	start := time.Now()
 	reverseTestWrite(t, c, "QTV\nVERSION: 1\n")
-	reverseTestWaitPending(t, q.dss, 1)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, 1)
 	// Spend more than half of the full deadline before even identifying the
 	// reverse request. A fresh deadline at the challenge would miss this cap.
 	time.Sleep(3 * time.Second)
@@ -493,7 +493,7 @@ func TestReverseConnectBoundsHandshakeTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	reverseTestRejected(t, r)
-	reverseTestWaitPending(t, q.dss, 0)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, 0)
 }
 
 func TestReverseConnectBeginHasAbsoluteDeadline(t *testing.T) {
@@ -568,7 +568,7 @@ func TestReverseConnectRegistersIDBeforeSendingReply(t *testing.T) {
 			<-resume
 			return n, err
 		}}
-	})
+	}, nil)
 	q.qvs.Set("maxclients", "1")
 	source, r := dial()
 	proof := reverseTestHMAC(t, reverseTestChallenge(t, source, r))
@@ -576,7 +576,7 @@ func TestReverseConnectRegistersIDBeforeSendingReply(t *testing.T) {
 	if got := reverseTestReadHeader(t, r); !strings.Contains(got, "\\streamid\\1") {
 		t.Fatalf("source received no stream ID: %q", got)
 	}
-	reverseTestWaitPending(t, q.dss, 0)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, 0)
 	viewer, viewerReader := dial()
 	reverseTestWrite(t, viewer, "QTV\nVERSION: 1\nSOURCE: 1\n\n")
 	if got := reverseTestReadHeader(t, viewerReader); !strings.Contains(got, "\nBEGIN: ") {
@@ -594,7 +594,7 @@ func TestReverseConnectReleasesSlotWhenReplyFails(t *testing.T) {
 			<-resume
 			return 0, net.ErrClosed
 		}}
-	})
+	}, nil)
 	q.qvs.Set("maxservers", "1")
 	c, r := dial()
 	proof := reverseTestHMAC(t, reverseTestChallenge(t, c, r))
@@ -617,7 +617,7 @@ func TestReverseConnectReleasesSlotWhenReplyFails(t *testing.T) {
 	if _, err := io.ReadAll(viewerReader); err != nil {
 		t.Fatalf("viewer did not see EOF after the failed reply: %v", err)
 	}
-	reverseTestWaitPending(t, q.dss, 0)
+	reverseTestWaitPending(t, q.dss, qtvTransportTCP, 0)
 	reverseTestWaitCount(t, q.dss.count, 0)
 	reverseTestWaitCount(t, q.uss.count, 0)
 

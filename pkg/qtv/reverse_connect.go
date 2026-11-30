@@ -21,7 +21,10 @@ import (
 )
 
 const (
-	// Classification and authentication share the time since TCP accept.
+	reverseSecretVar     = "qtv_reverse_secret"
+	reverseUnixSocketVar = "qtv_reverse_unix_socket"
+
+	// Classification and authentication share the time since accept.
 	reverseHandshakeTimeout = 5 * time.Second
 	// Start a separate deadline after REVERSED so a confirmed source must begin streaming.
 	reverseBeginTimeout = 5 * time.Second
@@ -114,9 +117,9 @@ func (c *bufferedQTVConn) Read(p []byte) (int, error) {
 	return c.reader.Read(p)
 }
 
-// classifyTCP routes a shared QTV TCP connection by its first header. It owns
+// classifyQTV routes a QTV connection by its first header. It owns
 // the socket and pending slot until handoff so a failed handshake frees both.
-func (dss *dStreamStorage) classifyTCP(ctx context.Context, conn net.Conn, writer io.Writer, deadline time.Time) {
+func (dss *dStreamStorage) classifyQTV(ctx context.Context, conn net.Conn, writer io.Writer, deadline time.Time, transport qtvTransport) {
 	stopCancel := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stopCancel()
 
@@ -126,7 +129,7 @@ func (dss *dStreamStorage) classifyTCP(ctx context.Context, conn net.Conn, write
 			conn.Close()
 		}
 		if pending {
-			dss.finishPending()
+			dss.finishPending(transport)
 		}
 	}()
 
@@ -141,10 +144,13 @@ func (dss *dStreamStorage) classifyTCP(ctx context.Context, conn net.Conn, write
 	}
 	if isReverseRequest(first) {
 		if us := dss.acceptReverse(conn, reader, first, &remaining); us != nil {
-			dss.finishPending()
+			dss.finishPending(transport)
 			pending, handedOff = false, true
 			us.run()
 		}
+		return
+	}
+	if transport == qtvTransportUnix {
 		return
 	}
 
@@ -153,7 +159,7 @@ func (dss *dStreamStorage) classifyTCP(ctx context.Context, conn net.Conn, write
 	replayed := &bufferedQTVConn{Conn: conn, reader: io.MultiReader(bytes.NewReader(first), reader)}
 	dss.mu.Lock()
 	defer dss.mu.Unlock()
-	dss.pending--
+	dss.pending[transport]--
 	pending = false
 	if dss.viewerAtCapacity() || ctx.Err() != nil {
 		return
@@ -177,7 +183,7 @@ func (dss *dStreamStorage) acceptReverse(conn net.Conn, reader *bufio.Reader, fi
 		return deny("invalid reverse request")
 	}
 
-	secret := dss.qtv.qvs.Get("qtv_reverse_secret").Str
+	secret := dss.qtv.qvs.Get(reverseSecretVar).Str
 	if len(secret) != 64 {
 		return deny("reverse connections disabled")
 	}

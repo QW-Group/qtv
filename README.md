@@ -42,6 +42,36 @@ docker run --rm -v "$PWD":/qtv -w /qtv -e GOOS=windows golang:latest make
 ## Configuring
 Configuration explained in [qtv.cfg](resources/qtv.cfg), that file executed by default.
 
+### Reverse QTV over a Unix socket
+
+QTV can receive reverse streams from ezQuake servers on the same POSIX host
+through one Unix socket. QTV reads the socket path and shared key from
+`qtv.cfg` at startup.
+
+```cfg
+qtv_reverse_unix_socket "/var/run/qtv/reverse.sock"
+qtv_reverse_secret "<64 hexadecimal digits>"
+listen_address ":28000"
+address "proxy.example.net:28000"
+```
+
+Create the socket directory before starting QTV. It must belong to the account
+running QTV, with group and other write permissions disabled. Mode `0700`
+works when the game servers run as the same user. With separate accounts,
+grant those servers permission to traverse the directory and connect to the
+socket. Keep the directory and its `.lock` file in place while QTV is running.
+
+Load each ezQuake server's private `reverse.cfg` with `+exec reverse.cfg`.
+Use the same socket path and shared key for all servers.
+
+```cfg
+qtv_reverse_address "unix:/var/run/qtv/reverse.sock"
+qtv_reverse_secret "<64 hexadecimal digits>"
+```
+
+Spectators still connect to QTV over TCP. `listen_address` configures the TCP
+listener, and `address` gives the public `host:port` advertised to spectators.
+
 ## Command line
 Everything is configured with config file [qtv.cfg](resources/qtv.cfg).
 There is no useful command line switches.
