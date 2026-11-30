@@ -575,6 +575,9 @@ func (sv *httpSv) serve(l net.Listener) (err error) {
 	} else {
 		err = s.Serve(l)
 	}
+	if sv.qtv.ctx.Err() != nil && (err == cmux.ErrServerClosed || err == cmux.ErrListenerClosed) {
+		return nil
+	}
 	// Ensure QTV is stopping if HTTP server got error of some kind.
 	// This mostly required for the case when ServeTLS() could not find cert/key file.
 	if err != cmux.ErrServerClosed {
