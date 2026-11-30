@@ -29,6 +29,7 @@ func main() {
 	}
 	if err := q.ListenAndServe(); err != nil {
 		log.Err(err).Msg("")
+		os.Exit(1)
 	}
 }
 

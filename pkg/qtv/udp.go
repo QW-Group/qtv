@@ -104,7 +104,7 @@ func (sv *udpSv) serve() (err error) {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil
 		default:
 		}
 
@@ -112,6 +112,9 @@ func (sv *udpSv) serve() (err error) {
 		sv.conn.SetDeadline(time.Now().Add(1 * time.Second))
 		n, addr, err := sv.conn.ReadFrom(rBuf)
 		if err != nil {
+			if sv.qtv.ctx.Err() != nil && errors.Is(err, net.ErrClosed) {
+				return nil
+			}
 			if errors.Is(err, os.ErrDeadlineExceeded) {
 				continue
 			}

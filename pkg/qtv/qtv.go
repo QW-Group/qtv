@@ -2,6 +2,7 @@ package qtv
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -258,7 +259,7 @@ func (qtv *QTV) demoListUpdater() (err error) {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil
 		case <-t.C:
 			if err := qtv.updateDemoList(); err != nil {
 				// Don't be fatal.
@@ -457,7 +458,7 @@ func (qtv *QTV) mainLoop() error {
 			}
 		case <-qtv.ctx.Done():
 			qtv.waitForStreamStorages()
-			return multierror.Prefix(qtv.ctx.Err(), "QTV.mainLoop:")
+			return nil
 		case s := <-qtv.console:
 			qtv.cmd.Prepend(s)
 			qtv.cmdExec()
@@ -558,11 +559,17 @@ func (qtv *QTV) ListenAndServe() (err error) {
 		g.Go(func() error { return qtv.httpSv.serve(httpListener) })
 	}
 	g.Go(func() error { return qtv.mainLoop() })
-	g.Go(func() error { return mux.Serve() })
+	g.Go(func() error {
+		err := mux.Serve()
+		if stopErr := qtv.ctx.Err(); stopErr != nil && (errors.Is(err, stopErr) || errors.Is(err, net.ErrClosed)) {
+			return nil
+		}
+		return err
+	})
 
 	<-qtv.ctx.Done()
 	mux.Close()
 	qtv.udpSv.close() // We have defer with close above but this will speed up things.
 
-	return g.Wait()
+	return g.Wait().ErrorOrNil()
 }
