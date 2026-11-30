@@ -19,9 +19,17 @@ import (
 // Accept incoming downstream connections, keep track of all downstreams, assign ids.
 //
 
-// Bound the sockets waiting for a QTV header or reverse authentication even
-// when the viewer limit is full.
+// Bound the sockets waiting for a QTV header or reverse authentication per
+// transport, even when the viewer limit is full.
 const maxPendingQTVHandshakes = 128
+
+type qtvTransport int
+
+const (
+	qtvTransportTCP qtvTransport = iota
+	qtvTransportUnix
+	qtvTransportCount
+)
 
 type dStreamStorage struct {
 	mu sync.Mutex
@@ -29,8 +37,8 @@ type dStreamStorage struct {
 	closing bool
 	// Map of downstream objects.
 	stream map[dStreamId]*dStream
-	// Count TCP handshakes until they are rejected or handed off.
-	pending int
+	// Count handshakes per transport until they are rejected or handed off.
+	pending [qtvTransportCount]int
 	// Downstream id pool.
 	ids *pools.IDPool
 	// This channel used for communication with dStream.
@@ -53,7 +61,7 @@ func newDStreamStorage(qtv *QTV) *dStreamStorage {
 	return dss
 }
 
-func (dss *dStreamStorage) serve(l net.Listener) (err error) {
+func (dss *dStreamStorage) serve(l, reverseListener net.Listener) (err error) {
 	defer func() { log.Trace().Str("ctx", "dStreamStorage").Str("name", "serve").Str("event", "out").Msg("") }()
 	defer func() { err = multierror.Prefix(err, "dStreamStorage.serve:") }()
 
@@ -65,7 +73,11 @@ func (dss *dStreamStorage) serve(l net.Listener) (err error) {
 
 	defer l.Close()
 
-	g.Go(func() error { return dss.accept(ctx, l) })
+	g.Go(func() error { return dss.accept(ctx, l, qtvTransportTCP) })
+	if reverseListener != nil {
+		defer reverseListener.Close()
+		g.Go(func() error { return dss.accept(ctx, reverseListener, qtvTransportUnix) })
+	}
 
 	done := ctx.Done()
 	doneTimeout := expiredTimer()
@@ -96,7 +108,7 @@ func (dss *dStreamStorage) serve(l net.Listener) (err error) {
 	}
 }
 
-func (dss *dStreamStorage) accept(ctx context.Context, l net.Listener) error {
+func (dss *dStreamStorage) accept(ctx context.Context, l net.Listener, transport qtvTransport) error {
 	var classifiers sync.WaitGroup
 	defer classifiers.Wait()
 	for {
@@ -108,19 +120,31 @@ func (dss *dStreamStorage) accept(ctx context.Context, l net.Listener) error {
 
 		conn, err := l.Accept()
 		if err != nil {
-			return err
+			var netErr net.Error
+			if !errors.As(err, &netErr) || !netErr.Temporary() {
+				if transport == qtvTransportUnix && ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
+					log.Err(err).Str("socket", l.Addr().String()).Msg("Unix reverse listener stopped accepting connections")
+				}
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+				continue
+			}
 		}
 		dss.mu.Lock()
-		if dss.closing || dss.pending >= maxPendingQTVHandshakes {
+		if dss.closing || dss.pending[transport] >= maxPendingQTVHandshakes {
 			dss.mu.Unlock()
 			conn.Close()
 			continue
 		}
-		dss.pending++
+		dss.pending[transport]++
 		dss.mu.Unlock()
 		acceptedAt, writer := admitQTVTCP(conn)
 		deadline := acceptedAt.Add(reverseHandshakeTimeout)
-		classifiers.Go(func() { dss.classifyTCP(ctx, conn, writer, deadline) })
+		classifiers.Go(func() { dss.classifyQTV(ctx, conn, writer, deadline, transport) })
 	}
 }
 
@@ -144,9 +168,9 @@ func (dss *dStreamStorage) viewerAtCapacity() bool {
 	return len(dss.stream) >= dss.maxClients() || dss.closing
 }
 
-func (dss *dStreamStorage) finishPending() {
+func (dss *dStreamStorage) finishPending(transport qtvTransport) {
 	dss.mu.Lock()
-	dss.pending--
+	dss.pending[transport]--
 	dss.mu.Unlock()
 }
 
@@ -226,7 +250,8 @@ func (dss *dStreamStorage) list() (list []*dStreamListInfo) {
 
 func (dss *dStreamStorage) regVars(qtv *QTV) {
 	qtv.qvs.Reg("qtv_password", "")
-	qtv.qvs.RegEx("qtv_reverse_secret", "", qVarFlagSecret, nil)
+	qtv.qvs.RegEx(reverseSecretVar, "", qVarFlagSecret, nil)
+	qtv.qvs.RegEx(reverseUnixSocketVar, "", qVarFlagInitOnly, nil)
 	qtv.qvs.RegEx("maxclients", "1000", qVarFlagServerInfo, nil)
 	qtv.qvs.Reg("allow_download", "1")
 	qtv.qvs.Reg("allow_download_skins", "1")
