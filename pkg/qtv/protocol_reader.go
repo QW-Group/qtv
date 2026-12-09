@@ -150,8 +150,14 @@ func (qp *qProtocol) readFullServerInfo(s string) error {
 
 	// Replace/add our version.
 	qp.serverInfo.Setf("*qtv", "%g", qtvVersion)
+	qp.rewriteHostName(qp.serverInfo.Get("hostname"))
+
+	return nil
+}
+
+// rewriteHostName saves the upstream hostname and puts the qtv's hostname in front of it.
+func (qp *qProtocol) rewriteHostName(remoteHostName string) {
 	// Save remote host name.
-	remoteHostName := qp.serverInfo.Get("hostname")
 	qp.remoteHostName.Store(remoteHostName)
 
 	//
@@ -172,8 +178,6 @@ func (qp *qProtocol) readFullServerInfo(s string) error {
 		remoteHostName = fmt.Sprintf("%s (%s: %s)", localHostName, tag, remoteHostName)
 	}
 	qp.serverInfo.Set("hostname", remoteHostName)
-
-	return nil
 }
 
 func (qp *qProtocol) readLastScores(s string) error {
@@ -248,6 +252,11 @@ func (qp *qProtocol) readServerInfo() error {
 	// Don't allow the hostname to change, but allow the server to change other serverinfos.
 	if k != "hostname" {
 		qp.serverInfo.Set(k, v)
+	} else if v != "" && qp.remoteHostName.Load() == "" {
+		// The fullserverinfo string of this map had no hostname. Keep it bare,
+		// as from the string, if the rewritten one is too long.
+		qp.serverInfo.Set(k, v)
+		qp.rewriteHostName(v)
 	}
 
 	return nil

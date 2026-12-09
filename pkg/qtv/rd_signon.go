@@ -229,8 +229,11 @@ func (us *uStream) pageRDSignon(ds *dStream) error {
 	correction, err := ds.captureRDSignon(limit, func() error {
 		// Serverinfo keys may have changed or disappeared since serverdata.
 		msg := us.qp.w.Clear()
-		us.qp.putFullServerInfo(msg)
+		rest := us.qp.putFullServerInfo(msg)
 		if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+			return err
+		}
+		if err := us.qp.sendServerInfoKeys(ds, rest); err != nil {
 			return err
 		}
 		if err := us.qp.sendRDSignonMetadata(ds, &snapshot.baselines, snapshot.staticCount, snapshot.soundCount); err != nil {
