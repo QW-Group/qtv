@@ -162,6 +162,40 @@ func (info *Info) FromStr(str string) (mErr error) {
 	return mErr
 }
 
+// Pair is one key of an info string and its value.
+type Pair struct{ Key, Value string }
+
+// Pack returns the whole pairs that fit a string of at most size bytes, trying the keys
+// named in first before the others, and the pairs that did not fit in the order tried.
+func (info *Info) Pack(size int, first ...string) (packed string, rest []Pair) {
+	var b strings.Builder
+	add := func(key string) {
+		value := info.info[key]
+		if value == "" {
+			return
+		}
+		if b.Len()+len(key)+len(value)+2 > size {
+			rest = append(rest, Pair{Key: key, Value: value})
+			return
+		}
+		b.WriteByte('\\')
+		b.WriteString(key)
+		b.WriteByte('\\')
+		b.WriteString(value)
+	}
+	for i, key := range first {
+		if !slices.Contains(first[:i], key) {
+			add(key)
+		}
+	}
+	for _, key := range info.keys {
+		if !slices.Contains(first, key) {
+			add(key)
+		}
+	}
+	return b.String(), rest
+}
+
 // String converts map to the string like this: `\key1\value1\key2\value2`.
 func (info *Info) String() string {
 	tokens := make([]string, 0, len(info.info)+1)

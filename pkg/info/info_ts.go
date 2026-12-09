@@ -64,6 +64,12 @@ func (its *InfoTs) FromStr(str string) (mErr error) {
 	return its.info.FromStr(str)
 }
 
+func (its *InfoTs) Pack(size int, first ...string) (packed string, rest []Pair) {
+	its.mu.Lock()
+	defer its.mu.Unlock()
+	return its.info.Pack(size, first...)
+}
+
 func (its *InfoTs) String() string {
 	its.mu.Lock()
 	defer its.mu.Unlock()

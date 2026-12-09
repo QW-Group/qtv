@@ -1,10 +1,17 @@
 package qtv
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/qw-group/qtv/pkg/info"
+)
 
 // QW protocol writer (serializer).
 // Functions with 'put' prefix puts data inside msg.
 // Functions with 'send' prefix sends data to dStream.
+
+// maxFullServerInfo is the length of serverinfo string a released client keeps.
+const maxFullServerInfo = 511
 
 func (qp *qProtocol) sendServerData(ds *dStream) error {
 	msg := qp.w.Clear()
@@ -41,14 +48,41 @@ func (qp *qProtocol) sendServerData(ds *dStream) error {
 	msg.PutFloat32(qp.moveVars.waterFriction)
 	msg.PutFloat32(qp.moveVars.entgrav)
 
-	qp.putFullServerInfo(msg)
+	rest := qp.putFullServerInfo(msg)
 
 	// A continuing viewer may still have a private route from the previous map.
-	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
+	if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
+		return err
+	}
+	return qp.sendServerInfoKeys(ds, rest)
 }
 
-func (qp *qProtocol) putFullServerInfo(msg *netMsgW) {
-	qp.putStuffTextf(msg, "fullserverinfo \"%s\"\n", qp.serverInfo.String())
+// putFullServerInfo puts the serverinfo keys that fit a released client's string
+// and returns the others. A chained proxy reads *qtv and hostname from the string.
+func (qp *qProtocol) putFullServerInfo(msg *netMsgW) []info.Pair {
+	packed, rest := qp.serverInfo.Pack(maxFullServerInfo, "*qtv", "hostname")
+	qp.putStuffTextf(msg, "fullserverinfo \"%s\"\n", packed)
+	return rest
+}
+
+// sendServerInfoKeys sends keys left out of the fullserverinfo string as updates.
+func (qp *qProtocol) sendServerInfoKeys(ds *dStream, keys []info.Pair) error {
+	msg := qp.w.Clear()
+	for _, p := range keys {
+		if msg.wPos > 0 && msg.wPos+3+len(p.Key)+len(p.Value) > maxMsgSize/2 {
+			if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+				return err
+			}
+			msg.Clear()
+		}
+		msg.PutSVC(svc_serverinfo)
+		msg.PutString(p.Key)
+		msg.PutString(p.Value)
+	}
+	if msg.wPos == 0 {
+		return nil
+	}
+	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
 }
 
 func (qp *qProtocol) putList(msg *netMsgW, first int, list []string, svc protocolSvc, svcExtended protocolSvc) (i int) {
