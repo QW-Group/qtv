@@ -3,6 +3,7 @@ package info
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/go-multierror"
@@ -25,6 +26,7 @@ var (
 // Info strings storage object.
 type Info struct {
 	info map[string]string
+	keys []string // Keys of info in the order they were set.
 }
 
 // Allocate new info strings object.
@@ -83,7 +85,7 @@ func strHasInvalidBytes(s string) bool {
 	return false
 }
 
-// Set info string value for key name.
+// Set info string value for key name, an empty value removes the key.
 func (info *Info) set(name string, value string) error {
 	if name == "" {
 		return ErrEmptyName
@@ -101,12 +103,24 @@ func (info *Info) set(name string, value string) error {
 		info.Reset() // Allow using nil value.
 	}
 
+	_, known := info.info[name]
+	if value == "" {
+		if known {
+			delete(info.info, name)
+			i := slices.Index(info.keys, name)
+			info.keys = slices.Delete(info.keys, i, i+1)
+		}
+		return nil
+	}
+	if !known {
+		info.keys = append(info.keys, name)
+	}
 	info.info[name] = value
 
 	return nil
 }
 
-// Set info string value for key name.
+// Set info string value for key name, an empty value removes the key.
 func (info *Info) Set(name string, a ...interface{}) error {
 	v := fmt.Sprint(a...)
 	err := info.set(name, v)
@@ -152,12 +166,9 @@ func (info *Info) FromStr(str string) (mErr error) {
 func (info *Info) String() string {
 	tokens := make([]string, 0, len(info.info)+1)
 	tokens = append(tokens, "")
-	for k, v := range info.info {
-		if v == "" {
-			continue // Do not put empty value.
-		}
+	for _, k := range info.keys {
 		tokens = append(tokens, k)
-		tokens = append(tokens, v)
+		tokens = append(tokens, info.info[k])
 	}
 	str := strings.Join(tokens, "\\")
 	return str
@@ -167,8 +178,8 @@ func (info *Info) String() string {
 func (info *Info) PrintList() string {
 	var b strings.Builder
 
-	for k, v := range info.info {
-		fmt.Fprintf(&b, "%-19s %s\n", k, v)
+	for _, k := range info.keys {
+		fmt.Fprintf(&b, "%-19s %s\n", k, info.info[k])
 	}
 
 	return b.String()
