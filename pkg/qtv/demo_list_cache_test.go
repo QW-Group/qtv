@@ -45,12 +45,12 @@ func TestBuildDemoListRehashesReplacementWithSameMetadata(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("second scan: %d entries, err=%v", len(list), err)
 	}
-	want, err := XXH3Sum(path)
+	want, err := hashFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list[0].Hash.XXH3 != want {
-		t.Fatalf("replacement reused stale hash %s; want %s", list[0].Hash.XXH3, want)
+	if list[0].Hash != want {
+		t.Fatalf("replacement reused stale hash %s; want %s", list[0].Hash, want)
 	}
 }
 
@@ -88,12 +88,12 @@ func TestBuildDemoListRehashesInPlaceRewriteWithSameMetadata(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("second scan: %d entries, err=%v", len(list), err)
 	}
-	want, err := XXH3Sum(path)
+	want, err := hashFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list[0].Hash.XXH3 != want {
-		t.Fatalf("in-place rewrite reused stale hash %s; want %s", list[0].Hash.XXH3, want)
+	if list[0].Hash != want {
+		t.Fatalf("in-place rewrite reused stale hash %s; want %s", list[0].Hash, want)
 	}
 }
 
@@ -137,11 +137,11 @@ func TestBuildDemoListRehashesWhenChangeTimeAvailabilityChanges(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("second scan: %d entries, err=%v", len(list), err)
 	}
-	want, err := XXH3Sum(path)
+	want, err := hashFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list[0].Hash.XXH3 != want {
+	if list[0].Hash != want {
 		t.Fatal("hash was reused after change-time availability changed")
 	}
 }
