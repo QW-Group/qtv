@@ -433,6 +433,8 @@ func (sv *httpSv) demosHandlerCompat(w http.ResponseWriter, r *http.Request) {
 		switch hashFunction {
 		case "xxh3":
 			line = fmt.Sprintf("%s %s", demo.Hash.XXH3, demo.FileInfo.Name())
+		case "sha256":
+			line = fmt.Sprintf("%s %s", demo.Hash.SHA256, demo.FileInfo.Name())
 		default:
 			line = demo.FileInfo.Name()
 		}

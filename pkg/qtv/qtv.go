@@ -101,7 +101,8 @@ type DemoListItem struct {
 }
 
 type Hashes struct {
-	XXH3 string
+	XXH3   string
+	SHA256 string
 }
 
 type qtvFlagSet struct {
@@ -374,18 +375,16 @@ func buildDemoList(demoDir string, prev []DemoListItem) ([]DemoListItem, error) 
 			continue
 		}
 
-		hashXXH3, err := XXH3Sum(path)
+		hashes, err := hashFile(path)
 		if err != nil {
-			log.Trace().Str("ctx", "QTV").Str("event", "updateDemoList").Str("file", name).Int64("size", info.Size()).Msg("XXH3Sum")
+			log.Trace().Str("ctx", "QTV").Str("event", "updateDemoList").Str("file", name).Int64("size", info.Size()).Msg("hashFile")
 			continue
 		}
 
 		demoList = append(demoList, DemoListItem{
 			FileInfo:   info,
 			changeTime: changeTime,
-			Hash: Hashes{
-				XXH3: hashXXH3,
-			},
+			Hash:       hashes,
 		})
 	}
 
