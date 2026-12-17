@@ -43,19 +43,19 @@ type udpSv struct {
 	qtv             *QTV
 	conn            net.PacketConn
 	msg             *netMsgW
-	masters         map[string]*masterSv
+	masters         map[string]masterSv // keyed by configured name
 	mastersSequence int
 }
 
 type masterSv struct {
-	addr net.Addr
+	addr  net.Addr
+	retry bool
 }
 
 func newUdpSv(qtv *QTV) *udpSv {
 	sv := &udpSv{
-		qtv:     qtv,
-		masters: map[string]*masterSv{},
-		msg:     newNetMsgW(make([]byte, msgBufSize), false),
+		qtv: qtv,
+		msg: newNetMsgW(make([]byte, msgBufSize), false),
 	}
 
 	sv.regVars(qtv)
@@ -224,31 +224,32 @@ func (sv *udpSv) mastersLoop(ctx context.Context) (err error) {
 	}
 }
 
-// Check if masters variable changed and apply changes.
 func (sv *udpSv) mastersUpdate(forceUpdate bool) {
 	masters := sv.qtv.qvs.Get("masters")
-	if !masters.Modified.CAS(true, false) && !forceUpdate {
-		return
+	if masters.Modified.CAS(true, false) {
+		// Retain the last good address only while its name is configured.
+		next := make(map[string]masterSv)
+		for _, name := range strings.Fields(masters.Str) {
+			next[name] = sv.masters[name]
+		}
+		sv.masters = next
+		forceUpdate = true
 	}
 
-	sv.masters = map[string]*masterSv{}
-
 	network := sv.qtv.networkUDP()
-
-	for _, masterStrAddr := range strings.Fields(masters.Str) {
-		if addr, err := net.ResolveUDPAddr(network, masterStrAddr+":"+qwDefaultMasterPort); err != nil {
-			log.Err(multierror.Prefix(err, "udpSv.mastersUpdate:")).Msg("")
+	for name, master := range sv.masters {
+		if !forceUpdate && !master.retry {
 			continue
-		} else {
-			if sv.masters[addr.String()] != nil {
-				continue // Ignore duplicate.
-			}
-			master := &masterSv{
-				addr: addr,
-			}
-			sv.masters[addr.String()] = master
-			log.Info().Str("ctx", "udpSv").Str("event", "masterAdd").Str("addr", master.addr.String()).Msg("")
 		}
+		addr, err := net.ResolveUDPAddr(network, name+":"+qwDefaultMasterPort)
+		master.retry = err != nil
+		if err != nil {
+			log.Err(multierror.Prefix(err, "udpSv.mastersUpdate:")).Msg("")
+		} else {
+			master.addr = addr
+			log.Info().Str("ctx", "udpSv").Str("event", "masterAdd").Str("addr", addr.String()).Msg("")
+		}
+		sv.masters[name] = master
 	}
 }
 
@@ -259,7 +260,13 @@ func (sv *udpSv) mastersHeartBeat() {
 	s := fmt.Sprintf("%s\n%v\n%v\n", s2m_heartBeat, sv.mastersSequence, sv.qtv.dss.count())
 	b := []byte(s)
 
+	// Several configured names can resolve to the same destination.
+	sent := make(map[string]bool)
 	for _, master := range sv.masters {
+		if master.addr == nil || sent[master.addr.String()] {
+			continue
+		}
+		sent[master.addr.String()] = true
 		sv.conn.WriteTo(b, master.addr)
 	}
 }
