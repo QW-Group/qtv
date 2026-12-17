@@ -23,7 +23,7 @@ import (
 
 type qCmd struct {
 	qtv      *QTV               // Parent object.
-	buf      string             // Console input collected here, Exec() process it.
+	inputs   []*scanner.Scanner // Last input runs first, preserving the caller's position across exec.
 	commands map[string]cmdFunc // Mapping between console command name and handler function.
 }
 
@@ -89,58 +89,63 @@ func (cmdArgs *qCmdArgs) Name() string {
 	return cmdArgs.Argv(0)
 }
 
-// Exec scans buf line by line, tokenize it and executes.
+// Exec runs commands in order, including files inserted by exec.
 func (cmd *qCmd) Exec() error {
 	var mErr error
-	var s scanner.Scanner
-	for cmd.buf != "" {
-		// We re-initialize scanner since we could change cmd.buf.
-		s.Init(strings.NewReader(cmd.buf))
-		s.Mode = scanner.ScanIdents | scanner.ScanChars | scanner.ScanStrings | scanner.ScanRawStrings |
-			scanner.ScanComments /* We scan comments but skip them manually since we need detect \n */
-		s.Whitespace ^= scanner.GoWhitespace
-		s.IsIdentRune = func(ch rune, i int) bool {
-			switch ch {
-			case '"', '/', ';', '`', '\'':
-				return false
-			}
-			if unicode.IsSpace(ch) {
-				return false
-			}
-			return unicode.IsPrint(ch)
-		}
-
-		cmdArgs := newQCmdArgs(cmd.scanLine(&s))
-		p := s.Pos()
-		if p.Offset == 0 {
-			cmd.buf = ""
-			mErr = multierror.Append(mErr, fmt.Errorf("could not exec string:%q", cmd.buf))
-			break
-		}
-		cmd.buf = cmd.buf[p.Offset:]
-
-		if err := cmd.execLine(cmdArgs); err != nil {
+	for len(cmd.inputs) != 0 {
+		if err := cmd.execLine(); err != nil {
 			mErr = multierror.Append(mErr, err)
 		}
 	}
 	return multierror.Prefix(mErr, "Exec:")
 }
 
-// scanLine gets one line from buf and tokenize it.
-func (cmd *qCmd) scanLine(s *scanner.Scanner) (tokens []string) {
-	var errFound bool
+func newCmdScanner(name, text string) *scanner.Scanner {
+	var s scanner.Scanner
+	s.Init(strings.NewReader(text))
+	s.Filename = name
+	s.Mode = scanner.ScanIdents | scanner.ScanChars | scanner.ScanStrings | scanner.ScanRawStrings |
+		scanner.ScanComments /* We scan comments but skip them manually since we need detect \n */
+	s.Whitespace ^= scanner.GoWhitespace
+	s.IsIdentRune = func(ch rune, i int) bool {
+		switch ch {
+		case '"', '/', ';', '`', '\'':
+			return false
+		}
+		if unicode.IsSpace(ch) {
+			return false
+		}
+		return unicode.IsPrint(ch)
+	}
+	return &s
+}
+
+// scanLine skips separators and reads one command.
+func (cmd *qCmd) scanLine(s *scanner.Scanner) (tokens []string, scanErr error) {
+	// One bad literal can produce several diagnostics. Keep only the first.
+	s.Error = func(s *scanner.Scanner, msg string) {
+		if scanErr == nil {
+			pos := s.Position
+			if !pos.IsValid() {
+				pos = s.Pos()
+			}
+			scanErr = fmt.Errorf("%s: %s", pos, msg)
+		}
+	}
+
+	// Consuming a separator reads the next rune. Any error there belongs
+	// to the new command, so leave the trailing separator for the next call.
+	for s.Peek() == '\n' || s.Peek() == ';' {
+		s.Next()
+	}
+
 	// Help to guess if we need concatenate tokens
 	// since I could not figure out how to configure scanner.
 	prevTok := ' '
-	for tok := s.Scan(); tok != scanner.EOF; tok = s.Scan() {
-		if s.ErrorCount > 0 {
-			errFound = true
-		}
-		if tok == '\n' || tok == ';' {
-			break
-		}
+	for ch := s.Peek(); ch != scanner.EOF && ch != '\n' && ch != ';'; ch = s.Peek() {
+		tok := s.Scan()
 		ts := s.TokenText()
-		if errFound {
+		if scanErr != nil {
 			if strings.Contains(ts, "\n") {
 				break // Attempt to recover better from errors.
 			}
@@ -163,7 +168,7 @@ func (cmd *qCmd) scanLine(s *scanner.Scanner) (tokens []string) {
 
 		ts, unquoted, quote, err := cmdUnquoteToken(ts)
 		if err != nil {
-			errFound = true
+			scanErr = fmt.Errorf("%s: %w", s.Position, err)
 			if strings.Contains(ts, "\n") {
 				break // Attempt to recover better from errors.
 			}
@@ -205,17 +210,24 @@ func (cmd *qCmd) scanLine(s *scanner.Scanner) (tokens []string) {
 		}
 	}
 
-	if errFound {
-		// Skip tokens if error detected.
-		tokens = []string{}
-	}
-	return tokens
+	return tokens, scanErr
 }
 
-// execLine execute one tokenized command.
-func (cmd *qCmd) execLine(cmdArgs *qCmdArgs) (err error) {
+// execLine consumes one command before dispatch, since it can queue more input.
+func (cmd *qCmd) execLine() (err error) {
 	defer func() { err = multierror.Prefix(err, "execLine:") }()
 
+	i := len(cmd.inputs) - 1
+	s := cmd.inputs[i]
+	tokens, err := cmd.scanLine(s)
+	if s.Peek() == scanner.EOF {
+		cmd.inputs[i] = nil
+		cmd.inputs = cmd.inputs[:i]
+	}
+	if err != nil {
+		return err
+	}
+	cmdArgs := newQCmdArgs(tokens)
 	if cmdArgs.Argc() == 0 {
 		return nil
 	}
@@ -251,27 +263,18 @@ func cmdUnquoteToken(str string) (string, bool, byte, error) {
 	return str, false, 0, nil
 }
 
-// Set sets buf.
+// Set replaces the pending commands.
 func (cmd *qCmd) Set(s string) {
-	cmd.buf = s
+	cmd.inputs = nil
+	cmd.Prepend(s)
 }
 
-// Append appends data at the end of the buf.
 func (cmd *qCmd) Append(s string) {
-	if cmd.buf == "" {
-		cmd.Set(s)
-		return
-	}
-	cmd.buf = cmd.buf + "\n" + s
+	cmd.inputs = append([]*scanner.Scanner{newCmdScanner("console", s)}, cmd.inputs...)
 }
 
-// Prepend appends data at the start of the buf.
 func (cmd *qCmd) Prepend(s string) {
-	if cmd.buf == "" {
-		cmd.Set(s)
-		return
-	}
-	cmd.buf = s + "\n" + cmd.buf
+	cmd.inputs = append(cmd.inputs, newCmdScanner("console", s))
 }
 
 // Register register command.
@@ -325,7 +328,7 @@ func execCmd(qtv *QTV, cmdArgs *qCmdArgs) (err error) {
 	if err != nil {
 		return err
 	}
-	qtv.cmd.Prepend(string(data))
+	qtv.cmd.inputs = append(qtv.cmd.inputs, newCmdScanner(name, string(data)))
 	log.Info().Str("exec", name).Msg("")
 	return nil
 }
