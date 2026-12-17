@@ -16,9 +16,9 @@ import (
 //
 
 type uStreamFile struct {
-	server string
-	qtv    *QTV
-	file   *os.File
+	name string
+	qtv  *QTV
+	file *os.File
 }
 
 func newUStreamFile(qtv *QTV, server string) (ust *uStreamFile, err error) {
@@ -28,13 +28,18 @@ func newUStreamFile(qtv *QTV, server string) (ust *uStreamFile, err error) {
 	if err != nil {
 		return nil, err
 	}
+	// Both literal demo names and URL paths arrive here. Keep '+' literal,
+	// and accept a bare '%' in a name that isn't URL-encoded.
+	if decoded, err := url.PathUnescape(addr); err == nil {
+		addr = decoded
+	}
 	if filepath.Ext(addr) != ".mvd" {
 		return nil, errors.New("only mvd file extension supported")
 	}
 
 	return &uStreamFile{
-		server: server,
-		qtv:    qtv,
+		name: addr,
+		qtv:  qtv,
 	}, nil
 }
 
@@ -43,17 +48,7 @@ func (ust *uStreamFile) Open(ctx context.Context) (err error) {
 
 	ust.Close()
 
-	addr, err := addressFromServerStr("file:", ust.server)
-	if err != nil {
-		return err
-	}
-
-	addr, err = url.QueryUnescape(addr)
-	if err != nil {
-		return err
-	}
-
-	f, _, err := qfs.Open(ust.qtv.demoDir(), addr)
+	f, _, err := qfs.Open(ust.qtv.demoDir(), ust.name)
 	if err != nil {
 		return err
 	}

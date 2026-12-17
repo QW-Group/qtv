@@ -143,9 +143,10 @@ func isEven(i int) string {
 var (
 	// Provide our custom functions for HTML template processor.
 	qtvTemplateFuncs = template.FuncMap{
-		"toKb":      toKb,
-		"isEven":    isEven,
-		"hasSuffix": strings.HasSuffix,
+		"toKb":       toKb,
+		"isEven":     isEven,
+		"hasSuffix":  strings.HasSuffix,
+		"pathEscape": url.PathEscape,
 	}
 )
 
@@ -199,10 +200,10 @@ func (sv *httpSv) prepare() (err error) {
 		<tr class="{{isEven $i}}">
 			<td class="stream">
 				{{if hasSuffix .FileInfo.Name ".mvd"}}
-					<a href="qw://file:{{.FileInfo.Name}}@{{$.Address}}/qtvplay"><img src="/stream.png" width="14" height="15" /></a>
+					<a href="qw://file:{{pathEscape .FileInfo.Name}}@{{$.Address}}/qtvplay"><img src="/stream.png" width="14" height="15" /></a>
 				{{end}}
 			</td>
-			<td class="save"><a href="/demos/{{.FileInfo.Name}}"><img src="/save.png" width="16" height="16" /></a></td>
+			<td class="save"><a href="/demos/{{pathEscape .FileInfo.Name}}"><img src="/save.png" width="16" height="16" /></a></td>
 			<td class="name">{{.FileInfo.Name}}</td>
 			<td class="size">{{toKb .FileInfo.Size}} kB</td>
 		</tr>
