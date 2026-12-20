@@ -958,7 +958,7 @@ func (ds *dStream) userListUpdateBroadCast(action qtvUserListAction) (err error)
 		if (d.qtvEzQuakeExt & qtvEzQuakeExtQtvUserList) == 0 {
 			continue
 		}
-		if err := d.sendMVDMessageEx(msg, mvdMsgRead, playersMaskAll, defaultCheckAvail, 0); err != nil {
+		if err := d.sendMVDMessageEx(msg, mvdMsgAll, playersMaskAll, defaultCheckAvail, 0); err != nil {
 			if errors.Is(err, errCheckAvail) {
 				log.Trace().Err(multierror.Prefix(err, "dStream.userListUpdateBroadCast:")).Msg("")
 				continue // Ignore error, keep downstream alive.
@@ -992,7 +992,7 @@ func (ds *dStream) sendInitialUserList() (err error) {
 		if msg.WPos() == 0 {
 			continue
 		}
-		if err := ds.sendMVDMessageEx(msg, mvdMsgRead, playersMaskAll, defaultCheckAvail, 0); err != nil {
+		if err := ds.sendMVDMessageEx(msg, mvdMsgAll, playersMaskAll, defaultCheckAvail, 0); err != nil {
 			if errors.Is(err, errCheckAvail) {
 				log.Trace().Err(multierror.Prefix(err, "dStream.sendInitialUserList:")).Msg("")
 				return nil // Ignore error, keep downstream alive.

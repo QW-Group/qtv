@@ -71,6 +71,9 @@ func TestMVDProgressPreservesPlaybackClock(t *testing.T) {
 							t.Fatal(err)
 						}
 						want := append(append([]byte{}, good...), record...)
+						if record[1] == byte(mvdMsgRead) {
+							want[len(good)+1] = good[1] // Explicitly inherit the preceding broadcast.
+						}
 						if us.rb.Length() != 0 || !bytes.Equal(queueBytes(viewer.wb), want) || us.parseTime != 1000 {
 							t.Fatal("completed record did not pass on the next tick")
 						}

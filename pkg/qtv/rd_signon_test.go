@@ -50,7 +50,6 @@ func TestRDSignonPagesDenseWorld(t *testing.T) {
 		wire := drainRDSignon(t, ds)
 		got, _ := rdTestDecodeSnapshot(t, wire)
 		unpause := rdTestMVD([]byte{byte(svc_setpause), 0})
-		unpause[1] = byte(mvdMsgRead)
 		if got.isPaused || bytes.Contains(wire, unpause) {
 			t.Error("viewer should start unpaused without an explicit unpause")
 		}

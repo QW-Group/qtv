@@ -230,7 +230,7 @@ func (us *uStream) pageRDSignon(ds *dStream) error {
 		// Serverinfo keys may have changed or disappeared since serverdata.
 		msg := us.qp.w.Clear()
 		rest := us.qp.putFullServerInfo(msg)
-		if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+		if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 			return err
 		}
 		if err := us.qp.sendServerInfoKeys(ds, rest); err != nil {
@@ -250,7 +250,7 @@ func (us *uStream) pageRDSignon(ds *dStream) error {
 			msg := us.qp.w.Clear()
 			msg.PutSVC(svc_cdtrack)
 			msg.PutByte(us.qp.cdTrack)
-			if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+			if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 				return err
 			}
 		}

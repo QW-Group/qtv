@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"math/bits"
 	"strings"
 
 	"github.com/hashicorp/go-multierror"
@@ -365,6 +366,22 @@ func (us *uStream) parseMVDMessage(header mvdRecordHeader, record []byte, demoSp
 func (us *uStream) sendMVDDataDown(b []byte) (err error) {
 	defer func() { err = multierror.Prefix(err, "uStream.sendMVDDataDown:") }()
 
+	// Local messages can change a viewer's route. Give dem_read the upstream
+	// route explicitly and reuse the original length and payload.
+	var prefix []byte
+	if mvdMsgType(b[1])&mvdMsgMask == mvdMsgRead {
+		var header [6]byte
+		header[0], header[1] = b[0], byte(us.qp.messageType)
+		prefix = header[:2]
+		switch us.qp.messageType {
+		case mvdMsgSingle, mvdMsgStats:
+			header[1] |= byte(bits.TrailingZeros32(us.qp.playersMask) << 3)
+		case mvdMsgMulti:
+			prefix = binary.LittleEndian.AppendUint32(prefix, us.qp.playersMask)
+		}
+		b = b[2:]
+	}
+
 	us.mu.Lock()
 	defer us.mu.Unlock()
 
@@ -388,7 +405,7 @@ func (us *uStream) sendMVDDataDown(b []byte) (err error) {
 		}
 
 		if ds.getState() == dsActive {
-			if err := ds.send(b); err != nil {
+			if err := ds.sendParts(prefix, b); err != nil {
 				log.Trace().Err(multierror.Prefix(err, "uStream.sendMVDDataDown:")).
 					Str("ctx", "uStream").Uint32("id", uint32(us.id)).Uint32("dsId", uint32(ds.id)).Msg("")
 				ds.cancel() // Tell downstream to die.

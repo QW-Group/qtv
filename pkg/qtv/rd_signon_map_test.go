@@ -58,6 +58,31 @@ func TestRDSignonWaitsForCorrectionSpace(t *testing.T) {
 	}
 }
 
+// The delay is a broadcast. QTV must expand the next dem_read using the upstream route.
+func checkRDSignonHandoff(t *testing.T, ds *dStream, wire, route, payload []byte) {
+	t.Helper()
+	if !bytes.HasSuffix(wire, []byte{5, byte(mvdMsgAll), 0, 0, 0, 0}) {
+		t.Error("expected an empty 5 ms broadcast at the end of signon")
+	}
+
+	us := ds.linkedUs
+	us.qtv.qvs.Set("parse_delay", "0")
+	us.rb = mustByteQueue(4096, 512)
+	read := bufferingTestRecord(byte(mvdMsgRead), payload)
+	read[0] = 17
+	if _, err := us.rb.WriteFull(read); err != nil {
+		t.Fatal(err)
+	}
+	if err := us.parseMVD(); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte{17}, route...)
+	want = append(want, read[2:]...)
+	if got := queueBytes(ds.wb); !bytes.Equal(got, want) {
+		t.Fatalf("first live record got %x, want %x", got, want)
+	}
+}
+
 func TestRDSignonMapEnd(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
@@ -117,11 +142,7 @@ func TestRDSignonMapEnd(t *testing.T) {
 				bytes.Contains(wire, rdTestMVD(private)) || bytes.Contains(wire, rdTestMVD(old)) {
 				t.Fatal("expected current broadcast camera and empty finale once before skins")
 			}
-			// The first live dem_read must still refer to player 3.
-			tail := wire[len(wire)-6:]
-			if tail[1] != byte(mvdMsgSingle)|(3<<3) || tail[0] != 5 {
-				t.Fatalf("wrong route at handoff: %x", tail)
-			}
+			checkRDSignonHandoff(t, ds, wire, []byte{byte(mvdMsgSingle) | 3<<3}, private)
 			qp.resetReaderData()
 			qp.extFlagsFTE2 = ftePext2ReplacementDeltas
 			if err := ds.wb.Discard(ds.wb.Length()); err != nil {
@@ -155,14 +176,14 @@ func TestRDSignonHiddenRouteAcrossMaps(t *testing.T) {
 	parse([]byte{0, byte(mvdMsgMulti), 0, 0, 0, 0, 0, 0, 0, 0})
 	parse([]byte{0, byte(mvdMsgSet), 0, 0, 0, 0, 0, 0, 0, 0})
 	// Hidden data beginning with 0xff is not a Quake service message.
-	parse([]byte{0, byte(mvdMsgRead), 4, 0, 0, 0, 255, 255, 255, 255})
+	hidden := []byte{255, 255, 255, 255}
+	parse(bufferingTestRecord(byte(mvdMsgRead), hidden))
 	ds := rdTestViewer(qp, 0)
-	if err := qp.sendPlaybackDelay(ds, 5); err != nil {
+	if err := qp.us.startRDSignon(ds); err != nil {
 		t.Fatal(err)
 	}
-	if wire := queueBytes(ds.wb); !bytes.Equal(wire, []byte{5, byte(mvdMsgMulti), 0, 0, 0, 0, 0, 0, 0, 0}) {
-		t.Fatalf("lost hidden route: %x", wire)
-	}
+	wire := drainRDSignon(t, ds)
+	checkRDSignonHandoff(t, ds, wire, []byte{byte(mvdMsgMulti), 0, 0, 0, 0}, hidden)
 	if err := ds.wb.Discard(ds.wb.Length()); err != nil {
 		t.Fatal(err)
 	}
