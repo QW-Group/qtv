@@ -92,6 +92,9 @@ func rdTestDecodeSnapshot(t *testing.T, data []byte) (*qProtocol, int) {
 			t.Fatal("short MVD header")
 		}
 		kind := mvdMsgType(data[1]) & mvdMsgMask
+		if kind == mvdMsgRead {
+			t.Fatal("generated signon record inherits the preceding recipient")
+		}
 		header, size := 6, 10
 		if kind == mvdMsgMulti {
 			header = 10

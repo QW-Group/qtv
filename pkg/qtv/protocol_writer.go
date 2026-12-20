@@ -1,10 +1,6 @@
 package qtv
 
-import (
-	"math/bits"
-
-	"github.com/qw-group/qtv/pkg/info"
-)
+import "github.com/qw-group/qtv/pkg/info"
 
 // QW protocol writer (serializer).
 // Functions with 'put' prefix puts data inside msg.
@@ -70,7 +66,7 @@ func (qp *qProtocol) sendServerInfoKeys(ds *dStream, keys []info.Pair) error {
 	msg := qp.w.Clear()
 	for _, p := range keys {
 		if msg.wPos > 0 && msg.wPos+3+len(p.Key)+len(p.Value) > maxMsgSize/2 {
-			if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+			if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 				return err
 			}
 			msg.Clear()
@@ -82,7 +78,7 @@ func (qp *qProtocol) sendServerInfoKeys(ds *dStream, keys []info.Pair) error {
 	if msg.wPos == 0 {
 		return nil
 	}
-	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 }
 
 func (qp *qProtocol) putList(msg *netMsgW, first int, list []string, svc protocolSvc, svcExtended protocolSvc) (i int) {
@@ -123,7 +119,7 @@ func (qp *qProtocol) sendList(ds *dStream, list []string, svc protocolSvc, svcEx
 	for prespawn := 0; prespawn >= 0; {
 		msg := qp.w.Clear()
 		prespawn = qp.putList(msg, prespawn, list, svc, svcExtended)
-		if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+		if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 			return err
 		}
 	}
@@ -330,7 +326,7 @@ func (qp *qProtocol) sendPreSpawn(ds *dStream) error {
 		for prespawn := 0; prespawn >= 0; {
 			msg := qp.w.Clear()
 			prespawn = qp.putPreSpawn(msg, 0, prespawn)
-			if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+			if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 				return err
 			}
 		}
@@ -344,7 +340,7 @@ func (qp *qProtocol) sendPreSpawn(ds *dStream) error {
 	msg := qp.w.Clear()
 	msg.PutSVC(svc_cdtrack)
 	msg.PutByte(qp.cdTrack)
-	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 }
 
 func (qp *qProtocol) putDelta(msg *netMsgW, entnum int, from *entityState, to *entityState, force bool) {
@@ -506,7 +502,7 @@ func (qp *qProtocol) sendEnts(ds *dStream) error {
 	}
 	msg.PutUint16(0)
 
-	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 }
 
 func (qp *qProtocol) sendPause(ds *dStream) error {
@@ -520,22 +516,11 @@ func (qp *qProtocol) sendPause(ds *dStream) error {
 	msg.PutSVC(svc_setpause)
 	msg.PutByte(bool2byte(qp.isPaused))
 
-	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 }
 
 func (qp *qProtocol) sendPlaybackDelay(ds *dStream, delay byte) error {
-	msg := qp.w.Clear()
-
-	kind := mvdMsgAll
-	mask := uint32(playersMaskAll)
-	if qp.usesRD() {
-		// Restore the upstream route in case the first live record is dem_read.
-		kind, mask = qp.messageType, qp.playersMask
-		if kind == mvdMsgStats || kind == mvdMsgSingle {
-			kind |= mvdMsgType(bits.TrailingZeros32(mask) << 3)
-		}
-	}
-	return ds.sendMVDMessageEx(msg, kind, mask, 0, delay)
+	return ds.sendMVDMessageEx(qp.w.Clear(), mvdMsgAll, playersMaskAll, 0, delay)
 }
 
 func (qp *qProtocol) putStuffTextf(msg *netMsgW, format string, a ...interface{}) {
@@ -551,7 +536,7 @@ func (qp *qProtocol) sendStuffTextf(ds *dStream, format string, a ...interface{}
 
 	qp.putStuffTextf(msg, format, a...)
 
-	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 }
 
 func (qp *qProtocol) sendPlayerStats(ds *dStream) error {
@@ -666,7 +651,7 @@ func (qp *qProtocol) sendPlayers(ds *dStream) error {
 		}
 	}
 
-	return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+	return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 }
 
 func (qp *qProtocol) putSvcPrintf(msg *netMsgW, level printLevel, format string, a ...interface{}) {

@@ -366,7 +366,7 @@ func (qp *qProtocol) sendRDSignonMetadata(ds *dStream, baselines *rdSignonIDs, s
 				return errors.New("RD metadata writer made no progress")
 			}
 			cursor = next
-			if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+			if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 				return err
 			}
 		}
@@ -377,7 +377,7 @@ func (qp *qProtocol) sendRDSignonMetadata(ds *dStream, baselines *rdSignonIDs, s
 			return errors.New("RD signon record exceeds message limit")
 		}
 		if msg.wPos+record.wPos > maxMsgSize {
-			if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+			if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 				return err
 			}
 			msg.Clear()
@@ -421,7 +421,7 @@ func (qp *qProtocol) sendRDSignonMetadata(ds *dStream, baselines *rdSignonIDs, s
 		}
 	}
 	if msg.wPos > 0 {
-		return ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll)
+		return ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll)
 	}
 	return nil
 }
@@ -467,7 +467,7 @@ func (qp *qProtocol) sendRDWorld(ds *dStream, dirty *rdSignonIDs) error {
 	}
 	flush := func() error {
 		msg.PutUint16(0)
-		if err := ds.sendMVDMessage(msg, mvdMsgRead, playersMaskAll); err != nil {
+		if err := ds.sendMVDMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 			return err
 		}
 		msg.Clear()

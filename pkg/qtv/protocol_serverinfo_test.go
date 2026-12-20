@@ -394,8 +394,8 @@ func TestServerInfoKeysFlush(t *testing.T) {
 			var got []info.Pair
 			var sizes, firsts []int // Record payload sizes and the size of each record's first key.
 			for data := queueBytes(ds.wb); len(data) > 0; {
-				if len(data) < 6 || data[1] != byte(mvdMsgRead) {
-					t.Fatalf("record %x is not a dem_read", data[:min(len(data), 6)])
+				if len(data) < 6 || data[1] != byte(mvdMsgAll) {
+					t.Fatalf("record %x is not a dem_all", data[:min(len(data), 6)])
 				}
 				size := 6 + int(binary.LittleEndian.Uint32(data[2:6]))
 				if size > len(data) {
