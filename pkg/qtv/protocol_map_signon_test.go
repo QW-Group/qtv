@@ -49,6 +49,65 @@ func TestLegacySignonAfterRepeatedFullSnapshot(t *testing.T) {
 	}
 }
 
+func TestLegacySignonWithEntityOnlyFloats(t *testing.T) {
+	q := rdTestProtocol()
+	q.us.mvdHdr = newNetMsgW(make([]byte, 16), false)
+	serverData := rdTestServerData(0, 0, mvdPext1FloatCoords)
+
+	// X=12.5 can silently decode as zero if the high half is read as a removal.
+	full := []byte{byte(svc_packetentities), 33, uOrigin1 >> 8, 0, 0, 0x48, 0x41, 0, 0}
+	// Y=-2.5, yaw=90 (still one byte), Z=3.75.
+	delta := []byte{byte(svc_deltapacketentities), 1, 33, (uOrigin2 | uAngle2 | uOrigin3) >> 8,
+		0, 0, 0x20, 0xc0, 64, 0, 0, 0x70, 0x40, 0, 0}
+	for _, msg := range [][]byte{serverData, full, delta} {
+		if err := q.readMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	viewer := rdTestViewer(q, 0)
+	if err := q.sendEnts(viewer); err != nil {
+		t.Fatal(err)
+	}
+	want := rdTestMVD([]byte{byte(svc_packetentities), 33, (uOrigin1 | uOrigin2 | uAngle2 | uOrigin3) >> 8,
+		0, 0, 0x48, 0x41, 0, 0, 0x20, 0xc0, 64, 0, 0, 0x70, 0x40, 0, 0})
+	if got := queueBytes(viewer.wb); !bytes.Equal(got, want) {
+		t.Fatalf("signon entities = % x, want % x", got, want)
+	}
+}
+
+func TestLegacySpawnWithEntityOnlyFloats(t *testing.T) {
+	q := rdTestProtocol()
+	serverData := rdTestServerData(ftePextSpawnStatic2, 0, mvdPext1FloatCoords)
+	// Extended spawns use entity deltas. A plain baseline still uses short coordinates.
+	spawns := []byte{
+		byte(svc_fte_spawnbaseline2), 33, (uMoreBits | uOrigin1) >> 8, uModel, 4, 0, 0, 0xa0, 0x3f,
+		byte(svc_fte_spawnstatic2), 1, (uMoreBits | uOrigin1) >> 8, uModel, 5, 0, 0, 0xa0, 0x3f,
+		byte(svc_spawnbaseline), 34, 0, 6, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0,
+	}
+	for _, msg := range [][]byte{serverData, spawns} {
+		if err := q.readMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q.baseLine[33].origin[0] != 1.25 || q.spawnStatic[0].origin[0] != 1.25 || q.baseLine[34].origin[0] != 1.25 {
+		t.Fatal("wrong coordinate width in spawn messages")
+	}
+
+	// Signon upgrades the ordinary baseline to a delta and appends the static.
+	msg := q.w.Clear()
+	q.putBaseLines(msg, 0, 768, 0)
+	q.putStaticEntities(msg, 0, 768, 0)
+	want := []byte{
+		byte(svc_fte_spawnbaseline2), 33, (uMoreBits | uOrigin1) >> 8, uModel, 4, 0, 0, 0xa0, 0x3f,
+		byte(svc_fte_spawnbaseline2), 34, (uMoreBits | uOrigin1) >> 8, uModel, 6, 0, 0, 0xa0, 0x3f,
+		byte(svc_fte_spawnstatic2), 0, (uMoreBits | uOrigin1) >> 8, uModel, 5, 0, 0, 0xa0, 0x3f,
+	}
+	if !bytes.Equal(msg.Bytes(), want) {
+		t.Fatalf("signon spawns = % x, want % x", msg.Bytes(), want)
+	}
+}
+
 func TestGeneratedMapSignon(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
