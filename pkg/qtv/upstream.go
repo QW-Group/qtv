@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -636,6 +637,28 @@ func addressFromServerStr(protocol string, server string) (string, error) {
 	return server, nil
 }
 
+// Older relays and viewers may omit tcp: on a game address or chain.
+// A stream ID on its own still selects an existing stream.
+func sourceWithProtocol(src string) string {
+	if !strings.Contains(src, ":") || protocolFromServerStr(src) != "" {
+		return src
+	}
+	hops := strings.Split(src, "@")
+	if len(hops) > 1 {
+		if _, err := isId(hops[0]); err == nil {
+			hops = hops[1:]
+		}
+	}
+	for _, hop := range hops {
+		host, port, err := net.SplitHostPort(hop)
+		number, portErr := strconv.ParseUint(port, 10, 16)
+		if err != nil || host == "" || strings.ContainsAny(host, "()/?!# \t\r\n") || portErr != nil || number == 0 {
+			return src
+		}
+	}
+	return "tcp:" + src
+}
+
 // Get "source" component from the server address string.
 // Examples of how server address string should be mapped to source:
 // "tcp:hostname:port" -> ""
@@ -657,13 +680,8 @@ func (us *uStream) sourceFromServerAddress() string {
 	if strings.LastIndexByte(src, '@') != -1 {
 		return src
 	}
-	// Check if we does NOT have "tcp:" prefix then return as is.
-	if !strings.HasPrefix(src, "tcp:") {
-		return src
-	}
-	// Cut "tcp:" prefix.
-	src = src[4:]
-	return src
+	// The console adds tcp: even to stream IDs and explicit file: sources.
+	return sourceWithProtocol(strings.TrimPrefix(src, "tcp:"))
 }
 
 // Get password for this upstream. Upstream could have either own password or global qtv_password.

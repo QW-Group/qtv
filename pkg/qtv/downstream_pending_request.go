@@ -223,7 +223,7 @@ func (ds *dStream) sourceRequest() (err error) {
 	defer func() { err = multierror.Prefix(err, "dStream.sourceRequest:") }()
 
 	uss := ds.qtv.uss
-	src := ds.headers["SOURCE"]
+	src := sourceWithProtocol(ds.headers["SOURCE"])
 
 	options := uStreamOptions{
 		isUser: true,
