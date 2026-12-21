@@ -509,12 +509,12 @@ func canExpandFrame(newMax int) bool {
 }
 
 func (qp *qProtocol) readPacketEntities(isDelta bool) error {
+	oldframe := &qp.frame[qp.incomingSequence&(maxEntityFrames-1)]
+	oldcount := 0
 	if isDelta {
 		qp.r.GetByte()
+		oldcount = oldframe.numEnts
 	}
-
-	oldframe := &qp.frame[qp.incomingSequence&(maxEntityFrames-1)]
-	oldcount := oldframe.numEnts
 	oldindex := 0
 
 	qp.incomingSequence = (qp.incomingSequence + 1) & (maxEntityFrames - 1)

@@ -26,6 +26,29 @@ func TestMapResetClearsRemoteHostNameConcurrently(t *testing.T) {
 	}
 }
 
+func TestLegacySignonAfterRepeatedFullSnapshot(t *testing.T) {
+	q := newQProtocol(&uStream{mvdHdr: newNetMsgW(make([]byte, 16), false)})
+	q.baseLine[33].origin[0] = 1
+
+	// The second full snapshot returns 33 to baseline and omits 34.
+	first := []byte{byte(svc_packetentities), 33, uOrigin1 >> 8, 16, 0, 34, 0, 0, 0}
+	second := []byte{byte(svc_packetentities), 33, 0, 0, 0}
+	emptyDelta := []byte{byte(svc_deltapacketentities), 2, 0, 0}
+	for _, msg := range [][]byte{first, second, emptyDelta} {
+		if err := q.readMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	viewer := rdTestViewer(q, 0)
+	if err := q.sendEnts(viewer); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := queueBytes(viewer.wb), rdTestMVD(second); !bytes.Equal(got, want) {
+		t.Fatalf("signon entities = % x, want % x", got, want)
+	}
+}
+
 func TestGeneratedMapSignon(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
