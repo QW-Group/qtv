@@ -515,6 +515,10 @@ func (qp *qProtocol) readPacketEntities(isDelta bool) error {
 
 	oldframe := &qp.frame[qp.incomingSequence&(maxEntityFrames-1)]
 	oldcount := oldframe.numEnts
+	if !isDelta {
+		// Full update: replaces the table, decodes from baselines.
+		oldcount = 0
+	}
 	oldindex := 0
 
 	qp.incomingSequence = (qp.incomingSequence + 1) & (maxEntityFrames - 1)
