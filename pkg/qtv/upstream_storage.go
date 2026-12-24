@@ -87,6 +87,7 @@ func (uss *uStreamStorage) getUStreamInfo() []*uStreamInfo {
 func (uss *uStreamStorage) regVars(qtv *QTV) {
 	qtv.qvs.Reg("parse_delay", "7")
 	qtv.qvs.Reg("maxservers", "100")
+	qtv.qvs.Reg("allow_user_tcp_sources", "0")
 	qtv.qvs.Reg("maxchains", "1")
 	qtv.qvs.RegEx("ustream_read_buf_size", 4*1024*1024, 0, onChangeQueueSize)
 	qtv.qvs.RegEx("ustream_write_buf_size", 1024*32, 0, onChangeQueueSize)
@@ -184,6 +185,10 @@ func (uss *uStreamStorage) open(server string, lock bool, options uStreamOptions
 		} else {
 			return us, false, nil
 		}
+	}
+
+	if options.isUser && isTcpProtocolOrRemoteFile(server) && !uss.qtv.qvs.Get("allow_user_tcp_sources").Bool {
+		return nil, false, errors.New("viewer-selected TCP sources are disabled")
 	}
 
 	for i := 0; ; i++ {
