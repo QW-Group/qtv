@@ -384,6 +384,8 @@ func TestReverseConnectReservesLastUpstreamSlot(t *testing.T) {
 	reverseTestWaitCount(t, q.uss.count, 0)
 }
 
+// Enable tracing in a dedicated test process. Zerolog's application logger is
+// global and ordinary stream goroutines can still be finishing after cleanup.
 func reverseTestTrace(t *testing.T, run func()) []byte {
 	t.Helper()
 	return runIsolatedTest(t, func() {
