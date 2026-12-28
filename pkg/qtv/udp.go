@@ -16,8 +16,8 @@ import (
 
 //
 // UDP protocol related things.
-// At the moment support "status" connectionless feature only.
-// Also communicating with master servers.
+// Respond to connectionless ping and status queries.
+// Send heartbeats to master servers.
 //
 
 // Out of band message id bytes (check protocol.h in QW server for full list).
@@ -64,10 +64,19 @@ func newUdpSv(qtv *QTV) *udpSv {
 }
 
 func (sv *udpSv) regVars(qtv *QTV) {
+	qtv.qvs.RegEx("udp_enabled", "1", qVarFlagInitOnly, nil)
 	qtv.qvs.Reg("masters", qwDefaultMasters)
 }
 
+func (sv *udpSv) isEnabled() bool {
+	return sv.qtv.qvs.Get("udp_enabled").Bool
+}
+
 func (sv *udpSv) listen() (err error) {
+	if !sv.isEnabled() {
+		return nil
+	}
+
 	defer func() { err = multierror.Prefix(err, "udpSv.listen:") }()
 
 	conn, err := net.ListenPacket(sv.qtv.networkUDP(), sv.qtv.listenAddress())
