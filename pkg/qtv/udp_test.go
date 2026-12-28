@@ -2,15 +2,18 @@ package qtv
 
 import (
 	"bufio"
+	"errors"
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-func startUDPTestQTV(t *testing.T, addr string, extra ...string) *QTV {
+func startUDPTestQTV(t *testing.T, addr string, extra ...string) (*QTV, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("qtv.cfg", []byte("masters \"\"\n"), 0600); err != nil {
@@ -32,7 +35,11 @@ func startUDPTestQTV(t *testing.T, addr string, extra ...string) *QTV {
 	select {
 	case console <- "":
 	case err := <-done:
-		t.Fatalf("QTV exited during startup: %v", err)
+		q.Stop()
+		if err == nil {
+			t.Fatal("QTV stopped before accepting commands")
+		}
+		return nil, err
 	case <-time.After(4 * time.Second):
 		q.Stop()
 		t.Fatal("QTV did not start")
@@ -48,12 +55,15 @@ func startUDPTestQTV(t *testing.T, addr string, extra ...string) *QTV {
 			t.Error("QTV did not stop")
 		}
 	})
-	return q
+	return q, nil
 }
 
 func TestUDPDefaultRespondsToPing(t *testing.T) {
 	runIsolatedTest(t, func() {
-		q := startUDPTestQTV(t, "127.0.0.1:0")
+		q, err := startUDPTestQTV(t, "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if q.udpSv.conn == nil {
 			t.Fatal("no UDP listener with default settings")
 		}
@@ -76,16 +86,38 @@ func TestUDPDefaultRespondsToPing(t *testing.T) {
 	})
 }
 
-func TestUDPDisabledKeepsTCPServices(t *testing.T) {
-	runIsolatedTest(t, func() {
+func startTCPOnlyTestQTV(t *testing.T) *QTV {
+	t.Helper()
+	addrInUse := syscall.EADDRINUSE
+	if runtime.GOOS == "windows" {
+		addrInUse = 10048 // WSAEADDRINUSE
+	}
+	for attempt := 1; ; attempt++ {
 		udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { udp.Close() })
 		addr := udp.LocalAddr().String()
-		q := startUDPTestQTV(t, addr, "udp_enabled", "0", ";",
+		q, err := startUDPTestQTV(t, addr, "udp_enabled", "0", ";",
 			"address", addr, ";", reverseSecretVar, testReverseSecret)
+		if err == nil {
+			return q
+		}
+
+		// The OS chose a free UDP port. Only retry if TCP on that port
+		// was busy. A UDP bind failure means QTV ignored udp_enabled.
+		op, ok := errors.AsType[*net.OpError](err)
+		if attempt >= 5 || !ok || op.Op != "listen" || op.Net != "tcp4" || !errors.Is(op, addrInUse) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestUDPDisabledKeepsTCPServices(t *testing.T) {
+	runIsolatedTest(t, func() {
+		q := startTCPOnlyTestQTV(t)
+		addr := q.listenAddress()
 		q.qvs.Set("udp_enabled", "1")
 		if q.qvs.Get("udp_enabled").Bool {
 			t.Fatal("udp_enabled changed after startup")
