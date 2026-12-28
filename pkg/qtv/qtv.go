@@ -503,6 +503,7 @@ func statusCmd(qtv *QTV, cmdArgs *qCmdArgs) error {
 	fmt.Printf("Options:\n")
 	fmt.Printf("   hostname: %v\n", qtv.hostName())
 	fmt.Printf("listen addr: %v\n", qtv.listenAddress())
+	fmt.Printf("        udp: %v\n", isEnabledFromBool(qtv.udpSv.isEnabled()))
 	fmt.Printf("       http: %v\n", isEnabledFromBool(qtv.httpSv.isEnabled()))
 	if qtv.httpSv.isEnabled() {
 		fmt.Printf("http upload: %v\n", isEnabledFromBool(qtv.httpSv.uploadEnabled()))
@@ -550,7 +551,9 @@ func (qtv *QTV) ListenAndServe() (err error) {
 
 	// Start all our goroutines.
 	g := multierror.Group{}
-	g.Go(func() error { return qtv.udpSv.serve() })
+	if qtv.udpSv.conn != nil {
+		g.Go(qtv.udpSv.serve)
+	}
 	g.Go(func() error { return qtv.demoListUpdater() })
 	g.Go(func() error { return qtv.uss.serve() })
 	g.Go(func() error { return qtv.dss.serve(downstreamListener, reverseListener) })

@@ -384,14 +384,21 @@ func TestReverseConnectReservesLastUpstreamSlot(t *testing.T) {
 	reverseTestWaitCount(t, q.uss.count, 0)
 }
 
-// Enable tracing in a dedicated test process. Zerolog's application logger is
-// global and ordinary stream goroutines can still be finishing after cleanup.
 func reverseTestTrace(t *testing.T, run func()) []byte {
 	t.Helper()
-	const childEnv = "QTV_REVERSE_TEST_TRACE"
-	if os.Getenv(childEnv) == t.Name() {
+	return runIsolatedTest(t, func() {
 		log.Logger = zerolog.New(os.Stderr)
 		zerolog.SetGlobalLevel(zerolog.TraceLevel)
+		run()
+	})
+}
+
+// Isolate tests that reconfigure the global logger. Stream goroutines from
+// other tests can still be logging after cleanup.
+func runIsolatedTest(t *testing.T, run func()) []byte {
+	t.Helper()
+	const childEnv = "QTV_ISOLATED_TEST"
+	if os.Getenv(childEnv) == t.Name() {
 		run()
 		return nil
 	}
@@ -399,7 +406,7 @@ func reverseTestTrace(t *testing.T, run func()) []byte {
 	cmd.Env = append(os.Environ(), childEnv+"="+t.Name())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("trace test failed: %v\n%s", err, out)
+		t.Fatalf("isolated test failed: %v\n%s", err, out)
 	}
 	return out
 }
