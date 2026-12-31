@@ -358,7 +358,7 @@ func (qp *qProtocol) readRDSignon(delta, numbered bool) error {
 			}
 		}
 	} else {
-		if len(w.statics) >= maxStaticEntities {
+		if len(w.statics) >= maxRDStaticEntities {
 			return errors.New("too many RD statics")
 		}
 		w.statics = append(w.statics, s)

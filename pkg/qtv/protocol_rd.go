@@ -39,7 +39,8 @@ const (
 	rdEffects2
 	rdUnused
 	rdExtend4
-	maxRDEntities = 32768
+	maxRDEntities       = 32768
+	maxRDStaticEntities = 4096 // ezQuake RD maps can exceed the legacy 2048-static limit.
 )
 
 // Prediction presence bits use the original UFP layout, including old weapon frames.
