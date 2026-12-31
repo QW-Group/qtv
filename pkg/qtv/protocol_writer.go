@@ -270,8 +270,9 @@ func (qp *qProtocol) putStaticEntities(msg *netMsgW, cursize int, maxbuffersize 
 		}
 
 		if (qp.extFlagsFTE1 & ftePextSpawnStatic2) != 0 {
+			// Zero appends a static in FTE. The array index is local to QTV.
 			msg.PutSVC(svc_fte_spawnstatic2)
-			qp.putDelta(msg, i, &nullEntityState, &qp.spawnStatic[i], true)
+			qp.putDelta(msg, 0, &nullEntityState, &qp.spawnStatic[i], true)
 		} else {
 			msg.PutSVC(svc_spawnstatic)
 			qp.putEntityState(msg, &qp.spawnStatic[i])
@@ -352,7 +353,7 @@ func (qp *qProtocol) putDelta(msg *netMsgW, entnum int, from *entityState, to *e
 		bits |= uModel
 		if (qp.extFlagsFTE1 & ftePextModelDbl) != 0 {
 			if to.modelIndex > 255 {
-				if to.modelIndex > 512 {
+				if to.modelIndex >= 512 {
 					bits &= ^uModel
 				}
 				evenMoreBits |= uFteModelDbl
@@ -402,17 +403,12 @@ func (qp *qProtocol) putDelta(msg *netMsgW, entnum int, from *entityState, to *e
 			evenMoreBits |= uFteColourMod
 		}
 	}
-	if (qp.extFlagsFTE1&ftePextEntityDbl) != 0 && (qp.extFlagsFTE1&ftePextEntityDbl2) != 0 {
-		if entnum >= 512 {
-			if entnum >= 1024 {
-				if entnum >= (1024 + 512) {
-					evenMoreBits |= uFteEntityDbl
-				}
-				evenMoreBits |= uFteEntityDbl2
-			} else {
-				evenMoreBits |= uFteEntityDbl
-			}
-		}
+	// Each extension carries one independent bit of the entity number.
+	if entnum&512 != 0 && qp.extFlagsFTE1&ftePextEntityDbl != 0 {
+		evenMoreBits |= uFteEntityDbl
+	}
+	if entnum&1024 != 0 && qp.extFlagsFTE1&ftePextEntityDbl2 != 0 {
+		evenMoreBits |= uFteEntityDbl2
 	}
 
 	if (evenMoreBits & 0xff00) != 0 {
