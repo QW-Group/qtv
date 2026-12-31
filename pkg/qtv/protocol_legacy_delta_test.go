@@ -69,3 +69,69 @@ func TestLegacySignonEntityBits(t *testing.T) {
 		}
 	}
 }
+
+// Compare the actual bytes. Decoding the generated signon with the same
+// zero-initialized reference on both sides would mask a lost explicit zero.
+func TestLegacySignonAppearance(t *testing.T) {
+	q := rdTestProtocol()
+	q.us.mvdHdr = newNetMsgW(make([]byte, 16), false)
+	mask := ftePextSpawnStatic2 | ftePextTrans | ftePextColourmod
+	for _, a := range []byte{0, 1, 127, 253, 254, 255} {
+		if err := q.readMessage(rdTestServerData(mask, 0, 0), mvdMsgAll, playersMaskAll); err != nil {
+			t.Fatal(err)
+		}
+		// Explicit black and alpha. The first packet has no baseline for 34.
+		body := []byte{uModel | uFteEvenMore, uFteYetMore | uFteTrans, uFteColourMod >> 8, 7, a, 0, 0, 0}
+		static := append([]byte{byte(svc_fte_spawnstatic2), 0, uMoreBits >> 8}, body...)
+		base := append([]byte{byte(svc_fte_spawnbaseline2), 33, uMoreBits >> 8}, body...)
+		packet := append([]byte{byte(svc_packetentities), 34, uMoreBits >> 8}, body...)
+		packet = append(packet, 0, 0)
+		for _, msg := range [][]byte{static, base, packet} {
+			if err := q.readMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if a == 255 {
+			// Material default is implicit. Black must still be sent.
+			body = []byte{uModel | uFteEvenMore, uFteYetMore, uFteColourMod >> 8, 7, 0, 0, 0}
+		}
+		m := q.w.Clear()
+		q.putStaticEntities(m, 0, 768, 0)
+		q.putBaseLines(m, 0, 768, 0)
+		want := append(static[:3:3], body...)
+		want = append(want, base[:3]...)
+		want = append(want, body...)
+		if !bytes.Equal(m.Bytes(), want) {
+			t.Fatalf("alpha %d spawns = % x, want % x", a, m.Bytes(), want)
+		}
+		ds := rdTestViewer(q, 0)
+		if err := q.sendEnts(ds); err != nil {
+			t.Fatal(err)
+		}
+		want = append(packet[:3:3], body...)
+		want = append(want, 0, 0)
+		if got := queueBytes(ds.wb); !bytes.Equal(got, rdTestMVD(want)) {
+			t.Fatalf("alpha %d packet = % x, want % x", a, got, rdTestMVD(want))
+		}
+	}
+}
+
+func TestLegacySignonPlainDefaults(t *testing.T) {
+	q := rdTestProtocol()
+	q.extFlagsFTE2 = 0
+	q.extFlagsFTE1 = ftePextSpawnStatic2 | ftePextTrans | ftePextColourmod
+	plain := append([]byte{9}, make([]byte, 12)...)
+	for _, msg := range [][]byte{
+		append([]byte{byte(svc_spawnstatic)}, plain...),
+		append([]byte{byte(svc_spawnbaseline), 33, 0}, plain...),
+	} {
+		if err := q.readMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []entityState{q.spawnStatic[0], q.baseLine[33], q.baseLine[34]} {
+		if s.trans != 255 || s.colourmod != [3]byte{32, 32, 32} {
+			t.Errorf("unexpected default alpha %d, colour %v", s.trans, s.colourmod)
+		}
+	}
+}

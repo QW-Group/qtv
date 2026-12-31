@@ -13,9 +13,9 @@ import (
 // QW protocol reader (deserializer).
 //
 
-var (
-	nullEntityState entityState
-)
+// Omitted fields inherit the material default and unit colour multiplier.
+// An explicit zero on the wire means invisible or black.
+var nullEntityState = entityState{trans: 255, colourmod: [3]byte{32, 32, 32}}
 
 func (qp *qProtocol) readServerData() (err error) {
 	defer func() { err = multierror.Prefix(err, "qProtocol.readServerData:") }()
@@ -275,6 +275,7 @@ func (qp *qProtocol) readCenterPrint() error {
 
 // For baselines/static entities.
 func (qp *qProtocol) readEntityState(es *entityState) {
+	*es = nullEntityState
 	es.modelIndex = uint16(qp.r.GetByte())
 	es.frame = qp.r.GetByte()
 	es.colorMap = qp.r.GetByte()

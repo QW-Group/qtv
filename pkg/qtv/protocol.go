@@ -92,6 +92,9 @@ type protocolReaderData struct {
 
 func (pd *protocolReaderData) reset() {
 	*pd = protocolReaderData{}
+	for i := range pd.baseLine {
+		pd.baseLine[i] = nullEntityState
+	}
 }
 
 type playerInfo struct {
