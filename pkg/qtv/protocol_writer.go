@@ -455,24 +455,21 @@ func (qp *qProtocol) putDelta(msg *netMsgW, entnum int, from *entityState, to *e
 	if (bits & uEffects) != 0 {
 		msg.PutByte(to.effects)
 	}
-	putCoord := msg.PutCoord
-	if qp.extFlagsMVD1&mvdPext1FloatCoords != 0 {
-		putCoord = msg.PutFloat32
-	}
+	floatCoords := msg.floatCoord || qp.extFlagsMVD1&mvdPext1FloatCoords != 0
 	if (bits & uOrigin1) != 0 {
-		putCoord(to.origin[0])
+		msg.putCoord(to.origin[0], floatCoords)
 	}
 	if (bits & uAngle1) != 0 {
 		msg.PutAngle(to.angles[0])
 	}
 	if (bits & uOrigin2) != 0 {
-		putCoord(to.origin[1])
+		msg.putCoord(to.origin[1], floatCoords)
 	}
 	if (bits & uAngle2) != 0 {
 		msg.PutAngle(to.angles[1])
 	}
 	if (bits & uOrigin3) != 0 {
-		putCoord(to.origin[2])
+		msg.putCoord(to.origin[2], floatCoords)
 	}
 	if (bits & uAngle3) != 0 {
 		msg.PutAngle(to.angles[2])

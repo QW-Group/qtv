@@ -477,24 +477,21 @@ func (qp *qProtocol) readEntityDelta(old *entityState, new *entityState, flags u
 	}
 
 	// MVD1 widens entity coordinates without changing angle or event encoding.
-	getCoord := qp.r.GetCoord
-	if qp.extFlagsMVD1&mvdPext1FloatCoords != 0 {
-		getCoord = qp.r.GetFloat32
-	}
+	floatCoords := qp.r.floatCoord || qp.extFlagsMVD1&mvdPext1FloatCoords != 0
 	if (flags & uOrigin1) != 0 {
-		new.origin[0] = getCoord()
+		new.origin[0] = qp.r.getCoord(floatCoords)
 	}
 	if (flags & uAngle1) != 0 {
 		new.angles[0] = qp.r.GetAngle()
 	}
 	if (flags & uOrigin2) != 0 {
-		new.origin[1] = getCoord()
+		new.origin[1] = qp.r.getCoord(floatCoords)
 	}
 	if (flags & uAngle2) != 0 {
 		new.angles[1] = qp.r.GetAngle()
 	}
 	if (flags & uOrigin3) != 0 {
-		new.origin[2] = getCoord()
+		new.origin[2] = qp.r.getCoord(floatCoords)
 	}
 	if (flags & uAngle3) != 0 {
 		new.angles[2] = qp.r.GetAngle()
