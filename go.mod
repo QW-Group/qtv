@@ -13,7 +13,7 @@ require (
 	github.com/zeebo/xxh3 v1.1.0
 	go.uber.org/atomic v1.12.0
 	golang.org/x/crypto v0.59.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
