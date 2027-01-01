@@ -10,7 +10,7 @@ require (
 	github.com/markphelps/optional v0.11.0
 	github.com/rs/zerolog v1.35.1
 	github.com/soheilhy/cmux v0.1.5
-	github.com/zeebo/xxh3 v1.1.0
+	github.com/zeebo/xxh3 v1.2.1
 	go.uber.org/atomic v1.12.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
@@ -18,7 +18,6 @@ require (
 
 require (
 	github.com/hashicorp/errwrap v1.1.0 // indirect
-	github.com/klauspost/cpuid/v2 v2.4.1 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	golang.org/x/net v0.65.0 // indirect
