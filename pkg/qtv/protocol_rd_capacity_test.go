@@ -176,10 +176,11 @@ func TestRDHighIDLateViewer(t *testing.T) {
 }
 
 func TestRDStaticSignonCapacity(t *testing.T) {
+	const limit = 16384
 	q := rdTestProtocol()
 	q.us.mvdHdr = newNetMsgW(make([]byte, 16), false)
 	// Alternate models so a missing or duplicated entry changes the snapshot.
-	for i := 0; i < 4096; i++ {
+	for i := 0; i < limit; i++ {
 		msg := []byte{byte(svc_fte_spawnstatic2), 128, 4, byte(7 + i%2)}
 		if err := q.readMessage(msg, mvdMsgAll, playersMaskAll); err != nil {
 			t.Fatalf("static %d: %v", i+1, err)
@@ -192,11 +193,11 @@ func TestRDStaticSignonCapacity(t *testing.T) {
 		viewer := rdTestViewer(q, ext)
 		rdTestSignon(t, viewer)
 		got, _ := rdTestDecodeSnapshot(t, queueBytes(viewer.wb))
-		if len(got.rd.statics) != 4096 || !reflect.DeepEqual(got.rd.statics, q.rd.statics) {
+		if len(got.rd.statics) != limit || !reflect.DeepEqual(got.rd.statics, q.rd.statics) {
 			t.Fatalf("incorrect RD static signon for extensions %x", ext)
 		}
 	}
-	if err := q.readMessage([]byte{byte(svc_fte_spawnstatic2), 128, 4, 9}, mvdMsgAll, playersMaskAll); err == nil || len(q.rd.statics) != 4096 {
-		t.Fatal("accepted static 4097")
+	if err := q.readMessage([]byte{byte(svc_fte_spawnstatic2), 128, 4, 9}, mvdMsgAll, playersMaskAll); err == nil || len(q.rd.statics) != limit {
+		t.Fatalf("expected rejection of static %d without changing the count", limit+1)
 	}
 }
