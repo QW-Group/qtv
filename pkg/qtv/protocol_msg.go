@@ -134,7 +134,11 @@ func (msg *netMsgR) GetAngle() float32 {
 }
 
 func (msg *netMsgR) GetCoord() float32 {
-	if msg.floatCoord {
+	return msg.getCoord(msg.floatCoord)
+}
+
+func (msg *netMsgR) getCoord(floatCoords bool) float32 {
+	if floatCoords {
 		return msg.GetFloat32()
 	}
 	return float32(msg.GetInt16()) / 8
@@ -295,7 +299,11 @@ func (msg *netMsgW) PutAngle(v float32) {
 }
 
 func (msg *netMsgW) PutCoord(v float32) {
-	if msg.floatCoord {
+	msg.putCoord(v, msg.floatCoord)
+}
+
+func (msg *netMsgW) putCoord(v float32, floatCoords bool) {
+	if floatCoords {
 		msg.PutFloat32(v)
 	} else {
 		msg.PutUint16(uint16(v * 8))
